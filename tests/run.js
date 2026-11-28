@@ -38,6 +38,7 @@ import { planWeek } from '../src/domain/week-plan.js';
 import { prepChecklist, laundryLoads, loadOf } from '../src/domain/prep.js';
 import { decodeDressCode } from '../src/domain/dresscode.js';
 import { upgradePlan, compareUpgrade, materialScore } from '../src/domain/upgrade.js';
+import { contrastLevel, carnationAdvice, faceFit, colorForMe, describeCarnation } from '../src/domain/carnation.js';
 import { duplicates, orphanFixes } from '../src/domain/audit.js';
 import { protectionAdvice } from '../src/features/protect.js';
 import { comboKey } from '../src/domain/recommend.js';
@@ -885,6 +886,24 @@ test('À remplacer : la même pièce en mieux (recherche, prix, boutiques, véri
   const w = [old, G('polo', 'haut', 'ecru'), G('pantalon', 'bas', 'mid-gray'), G('derbies', 'chaussures', 'chocolate'), G('blazer', 'veste', 'navy')];
   const r = recommend({ garments: w, occasionId: 'client', weather: manualWeather({ temp: 15 }) });
   ok(r.options.every((o) => o.pieces.top.id !== old.id) && r.info.excluded.some(([g, why]) => g.id === old.id && /usée/.test(why)));
+});
+
+test('Carnation : contraste naturel, couleurs près du visage, avis d\'achat', () => {
+  const me = { skin: 'light', hair: 'brown', eyes: 'brown', undertone: '' };
+  eq(contrastLevel(me), 'high'); eq(contrastLevel({ skin: 'light', hair: 'blond' }), 'low'); eq(contrastLevel({ skin: 'medium', hair: 'brown' }), 'medium'); eq(contrastLevel({ skin: 'light' }), null);
+  eq(describeCarnation(me), 'peau claire, cheveux bruns, yeux marron');
+  const a = carnationAdvice(me); ok(a.face.includes('white') && a.face.includes('navy') && /bleu/.test(a.tip) && a.avoid.some((x) => /cheveux/.test(x)));
+  const pale = faceFit({ top: G('chemise', 'haut', 'ecru'), layer: G('cardigan', 'haut', 'beige'), bottom: G('chino', 'bas', 'beige') }, me);
+  ok(pale.delta < 0 && /éteint/.test(pale.notes[0]), JSON.stringify(pale));
+  const crisp = faceFit({ top: G('chemise', 'haut', 'white'), layer: G('blazer', 'veste', 'navy'), bottom: G('pantalon', 'bas', 'mid-gray') }, me);
+  ok(crisp.delta > 0, JSON.stringify(crisp));
+  ok(faceFit({ top: G('pull', 'haut', 'dark-brown'), bottom: G('jean', 'bas', 'navy') }, me).notes.some((n) => /cheveux/.test(n)));
+  eq(faceFit({ top: G('pull', 'haut', 'dark-brown') }, null).delta, 0);
+  eq(colorForMe('sky', 'top', me).tone, 'ok'); eq(colorForMe('dark-brown', 'top', me).tone, 'warn'); eq(colorForMe('beige', 'bottom', me), null);
+  // Le classement préfère le contraste net quand tout le reste est égal
+  const w = [G('chemise', 'haut', 'white'), G('chemise', 'haut', 'ecru'), G('chino', 'bas', 'beige'), G('pantalon', 'bas', 'navy'), G('derbies', 'chaussures', 'chocolate')];
+  const r = recommend({ garments: w, occasionId: 'office', weather: manualWeather({ temp: 20 }), prefs: { carnation: me } });
+  ok(r.options[0] && !(r.options[0].pieces.top.color.id === 'ecru' && r.options[0].pieces.bottom.color.id === 'beige'));
 });
 
 // ---------------- Exécution

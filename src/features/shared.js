@@ -6,6 +6,7 @@ import { lookbookHTML } from '../components/lookbook.js';
 import { ROLE_LABELS, ROLE_ORDER, AVAILABILITY, CATEGORY_BY_ID, SUB_INFO, FITS } from '../data/taxonomy.js';
 import { GROUP } from '../domain/explain.js';
 import { howToWear, wearRole } from '../domain/how-to-wear.js';
+import { describeCarnation } from '../domain/carnation.js';
 import { OUTFIT_MODES, OCCASION_BY_ID } from '../data/occasions.js';
 import { store, pid, hydratePhotos, prefs as loadPrefsS, savePrefs as savePrefsS } from '../state.js';
 import { scoreOutfit } from '../domain/scoring.js';
@@ -116,6 +117,7 @@ export function wearPrompt(p, { occasion = null, style = null, date = new Date()
   const prof = store.profile || {};
   const who = prof.kind === 'woman' ? 'une femme' : prof.kind === 'child' ? 'un enfant' : 'un homme';
   const h = prof.height ? `, mesurant environ ${(prof.height / 100).toFixed(2).replace('.', ',')} m` : '';
+  const look = describeCarnation(prof.carnation);
   const roles = ['outer', 'layer', 'top', 'bottom', 'belt', 'shoes'].filter((r) => p[r]);
   const acc = (p.accessories || []).filter((a) => !['lunettes-vue', 'montre-connectee'].includes(a.sub));
   const lines = [...roles.map((r) => pieceLine(r, p[r])), ...acc.map((a) => pieceLine('accessory', a))];
@@ -125,7 +127,7 @@ export function wearPrompt(p, { occasion = null, style = null, date = new Date()
       `Crée une photo réaliste, en pied, de la personne de la première photo jointe (moi) : garde exactement mon visage, ma coiffure, ma silhouette et ma morphologie, et habille-moi avec la tenue ci-dessous.`,
       `Les autres photos sont mes vêtements : reproduis fidèlement leurs couleurs, matières, motifs et coupes, sans rien inventer.`,
     ] : [
-      `Crée une photo réaliste, en pied, d'${who}${h}, élégant et naturel, qui porte exactement la tenue ci-dessous.`,
+      `Crée une photo réaliste, en pied, d'${who}${h}${look ? ` (${look})` : ''}, élégant et naturel, qui porte exactement la tenue ci-dessous.`,
       `Je joins les photos de mes vêtements : reproduis fidèlement leurs couleurs, matières, motifs et coupes, sans rien inventer.`,
     ]),
     '',

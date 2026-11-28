@@ -11,6 +11,7 @@ import { WORK_KIT, WORK_PRICE_CAP } from '../data/workwear.js';
 import { looksFor, explainOutfit } from './explain.js';
 import { identifyStyle } from './style-id.js';
 import { howToWear } from './how-to-wear.js';
+import { faceFit } from './carnation.js';
 
 const TOP_K = 6;
 const BELT_BOTTOMS = ['pantalon', 'pantalon-costume', 'chino', 'jean', 'flanelle', 'bermuda'];
@@ -339,6 +340,7 @@ export function recommend(input) {
       if (prefs.lowCombos?.includes(comboKey(pieces))) { rank -= 4; bonus.push('−4 tenue mal notée après l\'avoir portée'); }
       if (prefs.dislikedCombos?.includes(comboKey(pieces))) { rank -= 40; bonus.push('−40 tenue que vous n\'aimez pas'); }
       if (top && bottom && prefs.dislikedPairs?.includes(`${top.id}|${bottom.id}`)) { rank -= 8; bonus.push('−8 association haut + bas que vous n\'aimez pas'); }
+      if (prefs.carnation) { const ff = faceFit(pieces, prefs.carnation); if (ff.delta) { rank += ff.delta; bonus.push(`${ff.delta > 0 ? '+' : '−'}${Math.abs(ff.delta)} couleurs et contraste selon votre carnation`); } }
       if (needsOuter(env) && !outer) { rank -= 4; bonus.push('−4 couche extérieure manquante'); }
       if (!needsOuter(env) && env.mild && outer) { const fit = env.feel < 14 && warmthOf(outer) <= 4 ? 1.5 : -2; rank += fit; if (fit > 0) bonus.push('+1.5 couche légère pour la fraîcheur'); }
       scored.push({ pieces, score: sc, rank: Math.round(rank * 100) / 100, bonus, mode });
@@ -382,6 +384,8 @@ function decorate(pick, { occasion, env, pools, list, ctxBase }) {
   const ex = explainOutfit(p, { occasion, env, mode: pick.mode, fitOf: (g) => occasionFit(g, occasion), seed });
   reasons.push(...ex.reasons);
   reasons.push(`Couleurs — ${lowerFirst(h.name)} : ${[...new Set(colorIds)].map(colorName).join(', ')}. ${h.text}`);
+  const ff = ctxBase.prefs?.carnation ? faceFit(p, ctxBase.prefs.carnation) : null;
+  if (ff?.notes.length) reasons.push(`Votre carnation : ${lowerFirst(ff.notes.join(' ; '))}.`);
   const of = outfitFormality(p);
   if (of !== null && (of < occasion.formality[0] - 0.3 || of > occasion.formality[1] + 0.3)) reasons.push(`Niveau d'habillage ${of.toFixed(1)}/5 : un peu ${of < occasion.formality[0] ? 'en dessous' : 'au-dessus'} de ce qu'attend « ${occasion.name} » (${occasion.formality[0]}–${occasion.formality[1]}), faute de meilleure pièce disponible.`);
   if (env.rain && p.shoes && (p.shoes.rainResistance ?? 1) < 2) warnings.push('Pluie prévue : vos chaussures disponibles résistent peu à l\'eau. Privilégier une paire en cuir lisse avec semelle adaptée.');

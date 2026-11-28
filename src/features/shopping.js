@@ -347,6 +347,11 @@ async function renderCheck(box, query) {
       r.reasons = [...cmp, ...r.reasons];
       if (cmp.some((x) => x.tone === 'bad') && r.verdict === 'buy') { r.verdict = 'think'; r.label = 'Pas vraiment mieux que votre pièce actuelle'; }
     }
+    if (store.profile.carnation) {
+      const { colorForMe } = await import('../domain/carnation.js');
+      const cf = colorForMe(c.color, SUB_INFO[c.sub]?.role, store.profile.carnation);
+      if (cf) r.reasons.push({ tone: cf.tone, text: `Pour vous : ${cf.text.charAt(0).toLowerCase()}${cf.text.slice(1)}` });
+    }
     const [tone, ic] = VERDICT_STYLE[r.verdict];
     const nm = c.name || [c.brand, SUB_INFO[c.sub].name, COLOR_BY_ID[c.color]?.name.toLowerCase()].filter(Boolean).join(' ');
     const newUrl = `#/wardrobe/new?name=${encodeURIComponent(nm)}&sub=${c.sub}&color=${c.color}${c.price ? `&price=${c.price}` : ''}${c.material ? `&material=${encodeURIComponent(c.material)}` : ''}${c.brand ? `&brand=${encodeURIComponent(c.brand)}` : ''}${c.ref ? `&ref=${encodeURIComponent(c.ref)}` : ''}${c.url ? `&sourceUrl=${encodeURIComponent(c.url)}` : ''}${replaced ? `&replaces=${replaced.id}` : ''}`;

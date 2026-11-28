@@ -1,12 +1,14 @@
 // Profil : mesures facultatives, coupes, tailles par marque, identité de style, budgets, ville, profils familiaux, préférences apprises.
 import { html, raw, setHTML } from '../lib/html.js';
-import { icon, toast, options, confirmDialog, readForm } from '../components/ui.js';
+import { icon, toast, options, confirmDialog, readForm, swatch } from '../components/ui.js';
 import { store, saveProfile, switchProfile, defaultProfile, prefs as loadPrefs, savePrefs, hydratePhotos, forgetPhotoURL } from '../state.js';
 import { checkImageFile, loadBitmap, processImage } from '../services/image.js';
 import { FITS, CATEGORIES } from '../data/taxonomy.js';
 import { IDENTITY_MIX } from '../data/styles.js';
 import { MEASURES_TO_CHECK } from '../data/guide.js';
 import { navigate } from '../app.js';
+import { SKINS, HAIRS, EYES, UNDERTONES, carnationAdvice } from '../domain/carnation.js';
+import { colorHex, colorName } from '../domain/colors.js';
 
 const BODY_MEASURES = [['chest', 'Tour de poitrine'], ['waist', 'Tour de taille'], ['hips', 'Tour de hanches'], ['shoulders', 'Largeur d\'épaules'], ['inseam', 'Entrejambe'], ['arm', 'Longueur de bras'], ['neck', 'Tour de cou'], ['shoe', 'Pointure (EU)']];
 
@@ -31,6 +33,13 @@ export async function render(main) {
       <div class="row" style="gap:14px;align-items:center;flex-wrap:nowrap"><div class="self-ph">${p.selfPhotoId ? html`<img data-photo="${p.selfPhotoId}" alt="Ma photo en pied">` : html`<span class="small muted">Aucune photo</span>`}</div>
         <div class="stack" style="gap:6px"><label class="btn btn-sm" for="selfph">${icon('camera')} ${p.selfPhotoId ? 'Changer ma photo' : 'Ajouter une photo en pied'}</label><input id="selfph" type="file" accept="image/*" hidden>${p.selfPhotoId ? html`<button type="button" class="btn btn-sm btn-ghost" id="selfdel">Supprimer ma photo</button>` : ''}</div></div>
       <p class="hint">Jointe automatiquement en premier quand vous touchez « Voir la tenue portée » : ChatGPT vous habille vous, avec vos vêtements. Gardée uniquement sur cet appareil, jamais synchronisée. Conseil : debout, de face, de la tête aux pieds, bonne lumière, vêtements près du corps.</p></fieldset>
+    <fieldset><legend>Ma carnation (couleurs qui me vont)</legend><div class="form-grid">
+      <div class="field"><label for="cskin">Teint</label><select id="cskin" name="c_skin">${options(SKINS, p.carnation?.skin || '', { empty: '—' })}</select></div>
+      <div class="field"><label for="chair">Cheveux</label><select id="chair" name="c_hair">${options(HAIRS, p.carnation?.hair || '', { empty: '—' })}</select></div>
+      <div class="field"><label for="ceyes">Yeux</label><select id="ceyes" name="c_eyes">${options(EYES, p.carnation?.eyes || '', { empty: '—' })}</select></div>
+      <div class="field"><label for="cund">Sous-ton</label><select id="cund" name="c_undertone">${options(UNDERTONES, p.carnation?.undertone || '')}</select></div></div>
+      <p class="hint">Le style ne change pas : seulement les couleurs et le contraste conseillés près du visage. Sous-ton : regardez les veines du poignet à la lumière du jour (vertes = chaud, bleues = froid).</p>
+      ${carnationCard(p.carnation)}</fieldset>
     <fieldset><legend>Mesures facultatives (cm)</legend><div class="form-grid">${BODY_MEASURES.map(([k, l]) => html`<div class="field"><label for="bm-${k}">${l}</label><input id="bm-${k}" name="bm_${k}" type="number" min="0" step="0.5" inputmode="decimal" value="${p.measures?.[k] ?? ''}"></div>`)}</div></fieldset>
     <fieldset><legend>Coupes préférées</legend><div class="chips">${FITS.map(([id, l]) => html`<label class="chip"><input type="checkbox" name="preferredFits" data-multi value="${id}" ${p.preferredFits?.includes(id) ? raw('checked') : ''}> ${l}</label>`)}</div></fieldset>
     <fieldset><legend>Tailles selon les marques</legend><div id="bsizes">${(p.brandSizes || []).map((b, i) => sizeRow(b, i))}</div><button type="button" class="btn btn-sm" id="addsize">${icon('plus')} Ajouter une taille</button></fieldset>
@@ -73,6 +82,7 @@ export async function render(main) {
     const updated = { ...p, name: v.name || p.name, kind: p.kind === 'main' ? 'main' : v.kind, height: v.height, weightMin: v.weightMin, weightMax: v.weightMax, context: v.context, goals: v.goals,
       measures: Object.fromEntries(BODY_MEASURES.map(([k]) => [k, v[`bm_${k}`]])), preferredFits: v.preferredFits || [], brandSizes: sizes, styleMix: mix,
       monthlyBudget: v.monthlyBudget, budgets: Object.fromEntries(CATEGORIES.map((c) => [c.id, v[`bud_${c.id}`]])),
+      carnation: v.c_skin && v.c_hair ? { skin: v.c_skin, hair: v.c_hair, eyes: v.c_eyes || '', undertone: v.c_undertone || '' } : null,
       city: v.cityName && v.cityName !== p.city?.name ? { name: v.cityName } : p.city };
     if (updated.kind === 'child') updated.consents = { ...updated.consents, ai: false };
     await saveProfile(updated);
@@ -123,4 +133,14 @@ function sizeRow(b, i) {
 }
 function mixChart(mix) {
   return html`${mix.map((m) => html`<div class="bar-row"><span>${m.name}</span><div class="bar-track"><span style="width:${raw(m.pct)}%"></span></div><span class="num">${m.pct} %</span></div>`)}`;
+}
+
+function carnationCard(c) {
+  const a = carnationAdvice(c);
+  if (!a) return html`<p class="small muted">Renseignez au moins le teint et les cheveux : les tenues proposées et « Vérifier un article » en tiendront compte.</p>`;
+  return html`<div class="card-flat stack" style="gap:6px;margin-top:8px"><strong>${a.title} : ce qui vous met en valeur</strong>
+    <div class="row" style="gap:6px;flex-wrap:wrap">${a.face.map((id) => html`<span class="tag">${swatch(colorHex(id), colorName(id))} ${colorName(id)}</span>`)}</div>
+    <ul class="ticks small">${a.pairs.map((x) => html`<li>${x}</li>`)}</ul>
+    ${a.tip ? html`<p class="small" style="margin:0">${a.tip}</p>` : ''}${a.undertone ? html`<p class="small" style="margin:0">${a.undertone}</p>` : ''}
+    <p class="small muted" style="margin:0">À éviter : ${a.avoid.join(' ')}</p></div>`;
 }
