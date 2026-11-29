@@ -279,7 +279,7 @@ async function renderCheck(box, query) {
       <div class="field"><label for="pcphoto">Photo (facultatif)</label><input id="pcphoto" type="file" accept="image/*"></div>
       <div class="field"><label for="pcprice">Prix (€)</label><input id="pcprice" type="number" inputmode="decimal" step="0.01" min="0"></div>
     </div>
-    <div class="btn-row"><button class="btn btn-primary" id="pcgo">${icon('search')} Analyser</button></div>
+    <div class="btn-row"><button class="btn btn-primary" id="pcpaste" type="button">📋 Coller le lien et analyser</button><button class="btn" id="pcgo">${icon('search')} Analyser</button></div>
     <div id="pcout" style="margin-top:12px"></div></section>
     <div id="pcres"></div>`);
   const $ = (q) => box.querySelector(q);
@@ -294,6 +294,14 @@ async function renderCheck(box, query) {
       toast(d ? `Couleur estimée d'après la photo : ${d.nearestName} (à confirmer)` : 'Photo ajoutée');
       if (st.cand.sub) form(); 
     } catch { toast('Photo illisible'); }
+  };
+  if (/^https?:\/\//.test(query?.get('q') || '')) setTimeout(() => $('#pcgo').click(), 0); // ouvert avec un lien : analyse directe
+  $('#pcpaste').onclick = async () => {
+    try {
+      const t = (await navigator.clipboard.readText()).trim();
+      if (!t) { toast('Le presse-papiers est vide : copiez d\'abord le lien de l\'article'); return; }
+      $('#pcin').value = t; $('#pcgo').click();
+    } catch { $('#pcin').focus(); toast('Collez le lien dans la case (appui long › Coller), puis touchez Analyser'); }
   };
   $('#pcgo').onclick = async () => {
     const input = $('#pcin').value.trim();

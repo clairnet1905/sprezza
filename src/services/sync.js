@@ -180,7 +180,7 @@ export class SyncService {
     const batch = [];
     for (const store of SYNCED_STORES) {
       for (const rec of await this.repo.all(store)) {
-        if ((rec.updatedAt || '') <= since || !shouldSync(store, rec, opts)) continue;
+        if ((rec.updatedAt || '') < since || !shouldSync(store, rec, opts)) continue;
         const key = keyOf(store, rec);
         let data = { ...rec };
         if (store === 'photos') {
@@ -192,7 +192,7 @@ export class SyncService {
       }
     }
     for (const t of await this.repo.all('tombstones')) {
-      if (t.deletedAt <= since || !SYNCED_STORES.includes(t.store)) continue;
+      if (t.deletedAt < since || !SYNCED_STORES.includes(t.store)) continue;
       if (t.store === 'kv' && !KV_SYNCED.test(t.key)) continue;
       if (await this.repo.get(t.store, t.key)) continue; // recréé depuis la suppression
       batch.push({ user_id: userId, store: t.store, key: t.key, data: { deletedAt: t.deletedAt }, deleted: true });

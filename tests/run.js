@@ -914,6 +914,20 @@ test('Vérifier un article : demande ChatGPT quand la page est bloquée, répons
   eq(x.sub, 'chino'); eq(x.color, 'beige'); eq(x.price, 29.95); eq(x.brand, 'Zara');
 });
 
+test('Hors ligne : chaque module de l\'app est dans la liste mise en cache par le service worker', async () => {
+  const sw = await (await fetch('../sw.js', { cache: 'no-store' })).text();
+  const shell = new Set([...sw.slice(sw.indexOf('const SHELL'), sw.indexOf('];')).matchAll(/'([^']+)'/g)].map((m) => m[1]));
+  const seen = new Set(); const todo = ['src/app.js']; const missing = [];
+  while (todo.length) {
+    const f = todo.pop(); if (seen.has(f)) continue; seen.add(f);
+    if (!shell.has(f)) missing.push(f);
+    const src = await (await fetch(`../${f}`, { cache: 'no-store' })).text();
+    for (const m of src.matchAll(/(?:from\s+|import\s*\(\s*)['"](\.{1,2}\/[^'"]+)['"]/g)) todo.push(new URL(m[1], `https://x/${f}`).pathname.slice(1));
+  }
+  ok(seen.size > 40, `modules trouvés : ${seen.size}`);
+  eq(missing.join(', '), '', 'modules absents du hors-ligne');
+});
+
 // ---------------- Exécution
 const out = document.getElementById('out'); let pass = 0; const fails = [];
 for (const t of tests) {

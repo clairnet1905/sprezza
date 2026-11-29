@@ -26,15 +26,14 @@ export async function render(main) {
   const date = () => { const d = new Date(); d.setDate(d.getDate() + st.dayOffset); return d; };
 
   setHTML(main, html`
-    <section class="hero">
+    <section class="hero hero-compact">
       <div class="eyebrow">Styliste du jour · ${fmtDate(todayISO(), { weekday: 'long', day: 'numeric', month: 'long' })}</div>
       <h1>Comment s'habiller aujourd'hui ?</h1>
-      <p class="serif-italic">L'élégance devient naturelle.</p>
-      <p class="lede">${all.length ? `${all.filter(isAvailable).length} pièces disponibles dans votre dressing.` : 'Votre dressing est vide : ajoutez vos pièces pour des propositions réelles.'}</p>
+      <p class="lede">${all.length ? `${all.filter(isAvailable).length} pièces disponibles · ` : 'Votre dressing est vide : ajoutez vos pièces pour des propositions réelles. '}<a href="#/shopping/check" class="hero-link">🔎 Vérifier un article</a></p>
     </section>
-    <div id="daily" style="margin-bottom:26px"></div>
-    <h2 id="all-h">Toutes les propositions</h2>
-    <p class="small muted" style="margin-top:-6px">Choisissez une occasion, la météo ou une pièce imposée pour obtenir trois tenues détaillées.</p>
+    <div id="daily" style="margin-bottom:18px"></div>
+    <details class="more-options" id="all-d"><summary><span id="all-h">Plus d'options : autre occasion, pièce imposée, météo, 3 propositions</span></summary>
+    <p class="small muted">Choisissez une occasion, la météo ou une pièce imposée pour obtenir trois tenues détaillées.</p>
     <div class="grid-2" style="align-items:start">
       <section class="card" aria-labelledby="ctx-h"><h2 id="ctx-h" style="margin-top:0">Contexte</h2>
         <div class="field"><label for="occ">Occasion</label><select id="occ">${options(OCCASIONS.map((o) => [o.id, o.name]), st.occasionId)}</select><p class="hint" id="occnote"></p></div>
@@ -48,6 +47,7 @@ export async function render(main) {
       <section class="card" aria-labelledby="wx-h"><h2 id="wx-h" style="margin-top:0">Météo</h2><div id="wx"></div></section>
     </div>
     <div class="btn-row" style="margin:18px 0"><button class="btn btn-primary" id="go">${icon('star')} Proposer mes tenues</button><a class="btn" href="#/outfits/new">Composer moi-même</a></div>
+    </details>
     <div id="results" aria-live="polite"></div>`);
 
   const $ = (s) => main.querySelector(s);
@@ -200,5 +200,5 @@ export async function render(main) {
     if (kind !== 'like') run();
   };
   $('#go').onclick = run;
-  renderDaily($('#daily'), { onShowAll: (occasionId) => { $('#occ').value = occasionId; st.occasionId = occasionId; occNote(); persist(); run().then(() => $('#all-h').scrollIntoView({ behavior: 'smooth' })); } });
+  renderDaily($('#daily'), { onShowAll: (occasionId) => { $('#occ').value = occasionId; st.occasionId = occasionId; occNote(); persist(); ($('#all-d').open = true, run()).then(() => $('#all-d').scrollIntoView({ behavior: 'smooth' })); } });
 }

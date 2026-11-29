@@ -85,9 +85,9 @@ async function renderGenerator(box) {
           </section>
           <section class="card"><h3>3. Veste, chaussures, ceinture</h3>
             <div class="form-grid">
-              <div class="field"><label class="check"><input type="checkbox" id="jon" ${gen.jacketOn ? raw('checked') : ''}> Veste</label><select id="jacket" ${gen.jacketOn ? '' : raw('disabled')}>${options(ALL_COLORS.map((c) => [c.id, c.name]), gen.jacket)}</select></div>
+              <div class="field"><label class="check"><input type="checkbox" id="jon" ${gen.jacketOn ? raw('checked') : ''}> Veste</label><select id="jacket" aria-label="Couleur de la veste" ${gen.jacketOn ? '' : raw('disabled')}>${options(ALL_COLORS.map((c) => [c.id, c.name]), gen.jacket)}</select></div>
               <div class="field"><label for="shoe">Chaussures</label><select id="shoe">${options(ALL_COLORS.map((c) => [c.id, c.name]), gen.shoe)}</select></div>
-              <div class="field"><label class="check"><input type="checkbox" id="bon" ${gen.beltOn ? raw('checked') : ''}> Ceinture</label><select id="belt" ${gen.beltOn ? '' : raw('disabled')}>${options(ALL_COLORS.map((c) => [c.id, c.name]), gen.belt)}</select></div>
+              <div class="field"><label class="check"><input type="checkbox" id="bon" ${gen.beltOn ? raw('checked') : ''}> Ceinture</label><select id="belt" aria-label="Couleur de la ceinture" ${gen.beltOn ? '' : raw('disabled')}>${options(ALL_COLORS.map((c) => [c.id, c.name]), gen.belt)}</select></div>
             </div>
             <details class="disclosure"><summary>Textures</summary><div class="form-grid" style="margin-top:8px">${[['top', 'Haut'], ['pants', 'Bas'], ['jacket', 'Veste'], ['shoe', 'Chaussures']].map(([k, l]) => html`<div class="field"><label for="tx-${k}">${l}</label><select id="tx-${k}" data-tex="${k}">${options(TEXTURES.map((t) => [t.id, t.name]), gen.textures[k] || 'smooth')}</select></div>`)}</div></details>
           </section>

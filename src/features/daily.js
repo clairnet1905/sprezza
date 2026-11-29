@@ -122,7 +122,7 @@ export async function renderDaily(box, { onShowAll } = {}) {
         keep[today] = ids; Object.assign(propHist, keep); store.repo.kvSet(PROP_KEY, keep);
       }
     }
-    const occChips = () => html`<div class="chips" role="group" aria-label="Ma journée" style="margin:10px 0">${QUICK_OCCASIONS.map((id) => html`<button class="chip" data-occ="${id}" aria-pressed="${st.occasionId === id}">${OCCASION_BY_ID[id].name}</button>`)}<button class="chip chip-gold" data-dresscode>🎟️ Dress code ?</button></div>`;
+    const occChips = () => html`<div class="chips chips-scroll" role="group" aria-label="Ma journée" style="margin:10px 0">${QUICK_OCCASIONS.map((id) => html`<button class="chip" data-occ="${id}" aria-pressed="${st.occasionId === id}">${OCCASION_BY_ID[id].name}</button>`)}<button class="chip chip-gold" data-dresscode>🎟️ Dress code ?</button></div>`;
     const wxLine = (w) => html`${weatherSummary(w.w)} <span class="small muted">· ${w.real ? `${w.w.place}, ${w.w.source}` : 'estimation saisonnière — activez la météo pour plus de précision'}</span>`;
 
     const warmthBar = (b) => {
@@ -162,7 +162,7 @@ export async function renderDaily(box, { onShowAll } = {}) {
         : !pieces ? html`<h2 id="daily-h" style="margin-top:0">Pas encore de tenue complète${OCCASION_BY_ID[st.occasionId] ? ` — ${OCCASION_BY_ID[st.occasionId].name}` : ''}</h2>${occChips()}<p class="small">${res.info.missing.map((m) => m.text).join(' ') || 'Le dressing disponible ne permet pas de tenue complète pour cette occasion.'}</p>${OCCASION_BY_ID[st.occasionId]?.workwear === true ? workKitBlock(all) : ''}<a class="btn btn-primary" href="#/wardrobe/quick">${icon('camera')} Ajouter une pièce</a>`
         : html`<div id="daily-h">${head}</div>
           ${occChips()}
-          <div class="grid-2" style="align-items:start">
+          <div class="grid-2 daily-grid" style="align-items:start">
             <div class="piece-list">${piecesList(pieces).map(([r, g]) => (best && pieces === best.pieces && ['top', 'bottom', 'layer', 'outer', 'shoes'].includes(r) ? pickRow(r, g) : pieceRow(r, g)))}</div>${best && pieces === best.pieces ? html`<p class="small muted" style="margin:6px 0 0">Touchez une pièce pour en choisir une autre dans votre dressing.</p>` : ''}
             <div><div class="mannequin-wrap">${outfitMannequin(pieces)}</div><div class="schema-label">Vos pièces, posées comme portées · touchez pour agrandir</div></div>
           </div>
