@@ -906,6 +906,14 @@ test('Carnation : contraste naturel, couleurs près du visage, avis d\'achat', (
   ok(r.options[0] && !(r.options[0].pieces.top.color.id === 'ecru' && r.options[0].pieces.bottom.color.id === 'beige'));
 });
 
+test('Vérifier un article : demande ChatGPT quand la page est bloquée, réponse relue', async () => {
+  const { linkPrompt, parseStructured } = await import('../src/domain/product-parse.js');
+  const u = 'https://www.zara.com/fr/fr/chino-p0123.html';
+  const pr = linkPrompt(u); ok(pr.includes(u) && /JSON/.test(pr) && /Types possibles/.test(pr));
+  const x = parseStructured('```json\n{"nom":"Pantalon chino slim","marque":"Zara","type":"Chino","couleur":"Beige","matiere":"Coton","composition":"98 % coton, 2 % élasthanne","prix":"29,95","lien":"' + u + '"}\n```');
+  eq(x.sub, 'chino'); eq(x.color, 'beige'); eq(x.price, 29.95); eq(x.brand, 'Zara');
+});
+
 // ---------------- Exécution
 const out = document.getElementById('out'); let pass = 0; const fails = [];
 for (const t of tests) {

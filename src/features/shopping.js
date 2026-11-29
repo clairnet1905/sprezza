@@ -298,7 +298,9 @@ async function renderCheck(box, query) {
   $('#pcgo').onclick = async () => {
     const input = $('#pcin').value.trim();
     if (!input && !st.photo) { toast('Collez un lien, une référence ou ajoutez une photo'); return; }
-    const { parseProduct, readerToText, urlWords } = await import('../domain/product-parse.js');
+    const { parseProduct, readerToText, urlWords, parseStructured } = await import('../domain/product-parse.js');
+    const fromGpt = parseStructured(input); // réponse de ChatGPT collée directement
+    if (fromGpt) { useStructured(fromGpt); return; }
     let text = input; st.note = ''; let pageName = '';
     const photoColor = st.photoColor || '';
     st.cand = { sub: '', color: photoColor, material: '', price: '', name: '', brand: '', url: '', ref: '' }; // nouvelle analyse
@@ -315,9 +317,34 @@ async function renderCheck(box, query) {
     void urlWords;
     form();
   };
+  const useStructured = (x) => {
+    st.note = '';
+    Object.assign(st.cand, { sub: x.sub || st.cand.sub, color: x.color || x.colorNearest || st.cand.color, material: x.composition || x.material || st.cand.material, brand: x.brand || st.cand.brand, name: x.name || st.cand.name, url: x.sourceUrl || st.cand.url, ref: x.ref || st.cand.ref });
+    if (x.price) { st.cand.price = x.price; $('#pcprice').value = x.price; }
+    form();
+  };
+  const gptHelp = () => (st.cand.url && (!st.cand.sub || !st.cand.color) ? html`<div class="callout small" style="margin-bottom:10px">
+      <strong>Je n'ai pas pu tout lire sur cette page.</strong> ChatGPT peut l'ouvrir pour moi : copiez la demande, collez-la dans ChatGPT, puis collez sa réponse ici. Je remplis tout et je donne mon avis.
+      <div class="btn-row" style="margin-top:8px"><button type="button" class="btn btn-sm btn-primary" id="gptask">${icon('copy')} Copier la demande</button><a class="btn btn-sm" href="https://chatgpt.com/" target="_blank" rel="noopener">Ouvrir ChatGPT</a></div>
+      <div class="field" style="margin-top:8px"><label for="gptans">Réponse de ChatGPT</label><textarea id="gptans" rows="3" placeholder="Collez ici la réponse (le bloc JSON)"></textarea><p class="small" id="gpterr" style="color:var(--warn)"></p></div></div>` : '');
+  const bindGpt = () => {
+    const b = $('#gptask'); if (!b) return;
+    b.onclick = async () => {
+      const { linkPrompt } = await import('../domain/product-parse.js');
+      const t = linkPrompt(st.cand.url);
+      try { await navigator.clipboard.writeText(t); toast('Demande copiée : collez-la dans ChatGPT'); } catch { $('#gptans').value = t; $('#gptans').select(); toast('Copiez la demande affichée'); }
+    };
+    const ta = $('#gptans');
+    const tryIt = async () => {
+      const { parseStructured } = await import('../domain/product-parse.js');
+      const x = parseStructured(ta.value);
+      if (x) useStructured(x); else if (ta.value.trim()) $('#gpterr').textContent = 'Réponse non reconnue : collez le bloc JSON complet renvoyé par ChatGPT.';
+    };
+    ta.addEventListener('paste', () => setTimeout(tryIt, 0)); ta.addEventListener('change', tryIt);
+  };
   const form = () => {
     const subs = CATEGORIES.filter((c) => !['accessoire'].includes(c.id)).map((c) => [c.name, c.subs.map(([id, name]) => [id, name])]);
-    setHTML($('#pcout'), html`${st.note ? html`<div class="callout callout-warn small">${st.note}</div>` : ''}
+    setHTML($('#pcout'), html`${st.note && !gptHelp() ? html`<div class="callout callout-warn small">${st.note}</div>` : ''}${gptHelp()}
       <div class="row" style="gap:12px;align-items:flex-start">${st.photo ? html`<img src="${st.photo}" alt="" style="width:90px;border-radius:10px">` : ''}
       <div style="flex:1"><p class="small muted" style="margin:0 0 6px">Vérifiez et corrigez si besoin :</p>
       <div class="form-grid">
@@ -331,7 +358,7 @@ async function renderCheck(box, query) {
       if (!st.cand.sub || !st.cand.color) { toast('Choisissez le type et la couleur'); return; }
       verdict();
     };
-    $('#pceval').onclick = ev;
+    $('#pceval').onclick = ev; bindGpt();
     if (st.cand.sub && st.cand.color) verdict();
   };
   const verdict = async () => {

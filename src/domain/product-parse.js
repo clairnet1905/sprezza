@@ -322,6 +322,20 @@ export function assistantPrompt() {
   ].join('\n');
 }
 
+/** Consigne ChatGPT quand la boutique bloque la lecture : il ouvre le lien et répond au format relu par SPREZZA. */
+export function linkPrompt(url) {
+  const types = CATEGORIES.map((c) => `${c.name} : ${c.subs.map(([, n]) => n).join(', ')}`).join(' | ');
+  const tpl = { nom: 'nom de l\'article tel qu\'affiché', marque: 'marque', type: 'un seul choix exact parmi la liste des types', couleur: 'un seul choix exact parmi la liste des couleurs (celle de l\'article à ce lien)', couleur_hex: 'code hexadécimal approché', matiere: `parmi : ${MATERIALS.join(', ')}`, composition: 'composition exacte affichée, ex. 100 % coton, sinon inconnue', prix: 'prix actuel en euros, nombre seul', lien: url };
+  return [
+    `Ouvre cette page produit et lis-la : ${url}`,
+    'Réponds UNIQUEMENT avec un bloc de code JSON valide, en français, sans texte avant ou après, avec exactement ces clés (remplace chaque description par la valeur lue sur la page) :',
+    '```json', JSON.stringify(tpl, null, 2), '```',
+    `Types possibles : ${types}`,
+    `Couleurs possibles : ${ALL_COLORS.map((c) => c.name).join(', ')} (choisis la plus proche)`,
+    'N\'invente rien : écris « inconnue » pour ce qui n\'est pas indiqué sur la page.',
+  ].join('\n');
+}
+
 /** Relit la réponse « Clé : valeur » d'un assistant. Renvoie null si le texte n'a pas ce format. */
 /** Clés JSON acceptées (français ou anglais, avec ou sans accents/majuscules) → clés internes. */
 const JSON_KEYS = {
