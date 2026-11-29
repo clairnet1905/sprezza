@@ -17,6 +17,7 @@ import { WORK_SHOPS, WORK_TIPS } from '../data/workwear.js';
 import { colorHex, colorName } from '../domain/colors.js';
 import { afterWear } from '../domain/care.js';
 import { inspirationQuery, genderWord } from '../services/pexels.js';
+import { tiersHref } from '../domain/tiers.js';
 
 /** Bloc « Inspiration : photos réelles » (chargé à la demande, voir app.js). */
 export function inspireBlock(query, label = 'Inspiration : photos réelles similaires') {
@@ -258,7 +259,7 @@ export function upgradeBlock(u) {
     <div style="flex:1"><div class="eyebrow">La pièce qui manque à cette tenue</div>
       <div><strong>${c.name}</strong> <span class="small muted">· ${c.material} · ${c.budget[0]}–${c.budget[1]} €</span></div>
       <div class="small">${u.text}</div>
-      <div class="btn-row" style="margin-top:6px"><a class="btn btn-sm" href="#/shopping?q=${encodeURIComponent(q)}">${icon('search')} La chercher</a><a class="btn btn-sm btn-ghost" href="#/capsule">Voir ma capsule</a></div>
+      <div class="btn-row" style="margin-top:6px"><a class="btn btn-sm" href="#/shopping?q=${encodeURIComponent(q)}">${icon('search')} La chercher</a><a class="btn btn-sm" href="${tiersHref({ sub: c.sub, name: c.name, color: c.color, material: c.material })}">💶 3 gammes</a><a class="btn btn-sm btn-ghost" href="#/capsule">Voir ma capsule</a></div>
       <div class="small muted">Suggestion d'achat : vous ne l'avez pas dans votre dressing.</div></div></div></div>`;
 }
 
@@ -348,10 +349,10 @@ export async function wearOutfit(pieces, { date = todayISO(), occasionId = null,
   return wearId;
 }
 
-export async function addToCalendar(pieces, { date, occasionId, title, outfitId = null, silent = false } = {}) {
+export async function addToCalendar(pieces, { date, occasionId, title, outfitId = null, silent = false, time = null } = {}) {
   let oid = outfitId;
   if (!oid) { const o = await saveOutfit(pieces, { occasionId, name: title, source: 'calendar', silent }); oid = o.id; }
-  await store.repo.put('calendar', { id: uid('cal'), profileId: pid(), date, occasionId: occasionId || null, outfitId: oid, title: title || OCCASION_BY_ID[occasionId]?.name || 'Tenue', status: 'planned' });
+  await store.repo.put('calendar', { id: uid('cal'), profileId: pid(), date, occasionId: occasionId || null, outfitId: oid, title: title || OCCASION_BY_ID[occasionId]?.name || 'Tenue', status: 'planned', ...(time ? { time } : {}) });
   if (!silent) toast(`Ajouté au calendrier le ${new Date(date + 'T12:00:00').toLocaleDateString('fr-FR')}`);
 }
 

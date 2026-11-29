@@ -203,8 +203,8 @@ test('Photos : droits inconnus jamais transformés en autorisation ; licence et 
   if (p.displayMode === 'image') { eq(p.rights, 'licensed', p.id); ok(p.license && p.licenseUrl && p.photographer && p.imageUrl.startsWith('https://images.pexels.com/'), p.id); }
 }));
 test('Les 15 styles ont au moins une référence photo existante', () => STYLES.forEach((s) => { const b = STYLE_PHOTO_BRIEFS[s.id]; ok(b?.photos?.length, s.id); b.photos.forEach((id) => ok(PHOTO_BY_ID[id], id)); }));
-test('34 boutiques avec URL https ; recherches directes vérifiées bien formées', () => {
-  eq(RETAILERS.length, 34); RETAILERS.forEach((r) => ok(r.url.startsWith('https://')));
+test('38 boutiques avec URL https ; recherches directes vérifiées bien formées', () => {
+  eq(RETAILERS.length, 38); RETAILERS.forEach((r) => ok(r.url.startsWith('https://')));
   const zara = RETAILERS.find((r) => r.name === 'Zara'); eq(zara.search('chino beige', 'homme'), 'https://www.zara.com/fr/fr/search?searchTerm=chino%20beige&section=MAN');
   ok(!RETAILERS.find((r) => r.name === 'Pull&Bear').search, 'Pull&Bear non vérifié ne doit pas avoir de recherche directe');
   eq(RETAILERS.find((r) => r.name === 'H&M').search('polo marine'), 'https://www2.hm.com/fr_fr/search-results.html?q=polo%20marine');
@@ -926,6 +926,50 @@ test('Hors ligne : chaque module de l\'app est dans la liste mise en cache par l
   }
   ok(seen.size > 40, `modules trouvés : ${seen.size}`);
   eq(missing.join(', '), '', 'modules absents du hors-ligne');
+});
+
+test('Matières : saison (lin l\'été, flanelle l\'hiver), style et conseil d\'achat selon le mois', async () => {
+  const { materialClimate, materialWeatherFit, materialBuyTiming } = await import('../src/domain/materials.js');
+  eq(materialClimate({ material: 'Flanelle de coton' }).season, 'winter'); eq(materialClimate({ material: 'Lin' }).season, 'summer'); eq(materialClimate({ material: 'Laine froide' }).season, 'all'); eq(materialClimate({ material: '' }), null);
+  ok(materialWeatherFit({ material: 'Lin' }, { feel: 5 }).delta < 0 && materialWeatherFit({ material: 'Tweed' }, { feel: 28 }).delta < 0 && materialWeatherFit({ material: 'Lin' }, { feel: 28 }).delta > 0);
+  ok(/printemps/.test(materialBuyTiming('Lin', new Date('2026-11-20T12:00:00')))); eq(materialBuyTiming('Lin', new Date('2026-04-20T12:00:00')), null);
+  const w = [G('blazer', 'veste', 'navy', { material: 'Lin' }), G('blazer', 'veste', 'charcoal', { material: 'Tweed de laine' }), G('chemise', 'haut', 'white', { material: 'Lin' }), G('chemise', 'haut', 'sky', { material: 'Flanelle de coton' }),
+    G('pantalon', 'bas', 'beige', { material: 'Lin' }), G('pantalon', 'bas', 'charcoal', { material: 'Flanelle de laine' }), G('derbies', 'chaussures', 'chocolate'), G('manteau', 'manteau', 'navy', { material: 'Laine' })];
+  const cold = recommend({ garments: w, occasionId: 'restaurant', weather: manualWeather({ temp: 5 }) }).options[0];
+  const hot = recommend({ garments: w, occasionId: 'restaurant', weather: manualWeather({ temp: 29 }) }).options[0];
+  ok(/Flanelle/.test(cold.pieces.bottom.material) && /Tweed/.test(cold.pieces.layer.material), cold.pieces.bottom.material);
+  ok(hot.pieces.top.material === 'Lin' && hot.pieces.bottom.material === 'Lin' && hot.reasons.some((r) => /Matières/.test(r)));
+});
+
+test('3 gammes : prix, qualité, boutiques par gamme et gamme conseillée', async () => {
+  const { priceTiers } = await import('../src/domain/tiers.js');
+  const shoes = priceTiers({ sub: 'mocassins', color: 'chocolate' });
+  eq(shoes.worth, 'high'); eq(shoes.tiers.length, 3); ok(shoes.tiers[0].price[1] < shoes.tiers[1].price[0] && shoes.tiers[2].shops.some((s) => /Paraboot|Crockett|Carmina/.test(s.name)));
+  ok(shoes.tiers[2].secondHand.some((s) => s.name === 'Vinted') && shoes.tiers.every((t) => t.shops.every((s) => s.url.startsWith('https://'))));
+  eq(priceTiers({ sub: 'tee-shirt' }).worth, 'entry'); eq(priceTiers({ sub: 'pull' }).worth, 'mid');
+  ok(/acrylique/.test(priceTiers({ sub: 'pull' }).tiers[0].quality));
+});
+
+test('Bilan du mois : portées, qui dorment, coût par port, achats face au budget', async () => {
+  const { monthReport } = await import('../src/domain/month.js');
+  const a = G('chemise', 'haut', 'white', { price: 60, createdAt: '2026-01-10T10:00:00Z' }); const b = G('pull', 'haut', 'navy', { createdAt: '2026-01-10T10:00:00Z' });
+  const c = G('chino', 'bas', 'beige', { price: 80, purchaseDate: '2026-11-05', createdAt: '2026-11-05T10:00:00Z' });
+  const wl = [1, 2, 3, 4].map((d) => ({ date: `2026-11-0${d}`, garmentIds: [a.id, c.id], rating: { look: 4, compliment: d === 2 } }));
+  const r = monthReport({ garments: [a, b, c], wearlog: wl, month: '2026-11', budget: 50, today: '2026-11-29' });
+  eq(r.days, 4); eq(r.top[0].n, 4); eq(r.sleeping.map((g) => g.id).join(), b.id); eq(r.spent, 80); eq(r.avgLook, 4); eq(r.compliments, 1);
+  ok(r.tips.some((t) => /Budget dépassé de 30/.test(t))); eq(r.best[0].cost, 15);
+  eq(monthReport({ garments: [a, b], wearlog: [], month: '2026-11' }).sleeping.length, 0);
+});
+
+test('Météo à l\'heure du rendez-vous : ressenti et pluie de l\'heure', async () => {
+  const { parseOpenMeteo, weatherAtHour } = await import('../src/domain/weather.js');
+  const hours = Array.from({ length: 24 }, (_, i) => `2026-12-01T${String(i).padStart(2, '0')}:00`);
+  const w = parseOpenMeteo({ daily: { time: ['2026-12-01'], temperature_2m_min: [2], temperature_2m_max: [14], apparent_temperature_min: [0], apparent_temperature_max: [12], precipitation_sum: [0], precipitation_probability_max: [70], wind_speed_10m_max: [10] },
+    hourly: { time: hours, apparent_temperature: hours.map((_, i) => (i < 10 ? 1 : 12)), precipitation_probability: hours.map((_, i) => (i === 19 ? 80 : 5)) } });
+  eq(Object.keys(w.hours).length, 24);
+  const morning = weatherAtHour(w, '08:30'); eq(morning.feel, 1); ok(morning.cold && !morning.rain);
+  const afternoon = weatherAtHour(w, '14:00'); eq(afternoon.feel, 12); ok(!afternoon.cold); eq(afternoon.atTime, '14 h');
+  ok(weatherAtHour(w, '18:00').rain); eq(weatherAtHour(w, null), w);
 });
 
 // ---------------- Exécution

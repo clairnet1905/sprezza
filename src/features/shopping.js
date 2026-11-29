@@ -25,6 +25,7 @@ export async function render(main, params, query) {
   if (tab === 'directory') return renderDirectory(box);
   if (tab === 'history') return renderHistory(box);
   if (tab === 'check') return renderCheck(box, query);
+  if (tab === 'tiers') return renderTiers(box, query);
   return renderSearch(box, query);
 }
 
@@ -406,4 +407,28 @@ async function renderCheck(box, query) {
       toast('Ajouté à la liste d\'envies', { action: 'Voir', onAction: () => navigate(`#/shopping/wishlist/${w.id}`) });
     };
   };
+}
+
+// ---------------------------------------------------------------- 3 gammes
+async function renderTiers(box, query) {
+  const { priceTiers } = await import('../domain/tiers.js');
+  const { parseProduct } = await import('../domain/product-parse.js');
+  const name = query?.get('name') || ''; const material = query?.get('material') || '';
+  let sub = query?.get('sub') || '';
+  if (!SUB_INFO[sub]) sub = parseProduct(`${name} ${sub} ${material}`).sub || '';
+  if (!sub) { setHTML(box, html`<div class="card"><p>Type de pièce non reconnu. <a href="#/shopping/search">Rechercher librement</a></p></div>`); return; }
+  let color = query?.get('color') || '';
+  if (!COLOR_BY_ID[color]) color = parseProduct(`${name} ${color}`).color || '';
+  const t = priceTiers({ sub, name, color, material }, { gender: genderOf() });
+  const shopLinks = (list) => list.map((s) => html`<a class="btn btn-sm" href="${safeUrl(s.url)}" target="_blank" rel="noopener noreferrer">${s.name}</a>`);
+  setHTML(box, html`<section class="card card-accent"><div class="row" style="gap:10px;align-items:center">${color ? swatch(colorHex(color)) : ''}<div><div class="eyebrow">Trois gammes</div><h2 style="margin:0">${t.name}</h2>${material ? html`<p class="small muted" style="margin:2px 0 0">Matière conseillée : ${material}</p>` : ''}</div></div>
+    <div class="callout small" style="margin-top:10px">${icon('star')} <strong>Mon conseil : ${({ entry: 'l\'entrée de gamme', mid: 'le milieu de gamme', high: 'le haut de gamme (ou d\'occasion)' })[t.worth]}.</strong> ${t.worthWhy}</div></section>
+    <div class="stack" style="margin-top:12px">${t.tiers.map((x) => html`<section class="card tier-card ${x.id === t.worth ? 'tier-best' : ''}">
+      <div class="row-between"><h3 style="margin:0">${x.label}${x.id === t.worth ? html` <span class="tag tag-ok">Conseillé</span>` : ''}</h3><strong>${x.price[0]}–${x.price[1]} €</strong></div>
+      <p class="small" style="margin:6px 0">${x.quality}</p>
+      ${x.shops.length ? html`<div class="btn-row">${shopLinks(x.shops)}</div>` : html`<p class="small muted">Pas de boutique de cette gamme dans la liste pour ce type de pièce : utilisez Google Shopping ci-dessous.</p>`}
+      ${x.secondHand?.length ? html`<p class="small" style="margin:8px 0 4px"><strong>D'occasion, 2 à 3 fois moins cher :</strong></p><div class="btn-row">${shopLinks(x.secondHand)}</div>` : ''}
+    </section>`)}</div>
+    <div class="btn-row" style="margin-top:12px"><a class="btn" href="${safeUrl(t.googleShopping)}" target="_blank" rel="noopener noreferrer">${icon('search')} Comparer les prix (Google Shopping)</a><a class="btn btn-primary" href="#/shopping/check">Vous avez trouvé ? Vérifier l'article</a></div>
+    <p class="small muted" style="margin-top:10px">Prix indicatifs du marché français, à vérifier au moment de l'achat. Chaque bouton ouvre la recherche de la boutique : l'app ne voit pas les prix ni les stocks en direct.</p>`);
 }

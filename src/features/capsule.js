@@ -10,6 +10,7 @@ import { COLOR_BY_ID } from '../data/colors.js';
 import { IDENTITY_MIX } from '../data/styles.js';
 import { styleCoverage, SCHOOL_STYLES } from '../domain/style-id.js';
 import { uid } from '../repositories/db.js';
+import { tiersHref } from '../domain/tiers.js';
 
 const KEY = () => `capsule:${pid()}`;
 
@@ -46,7 +47,7 @@ export async function render(main) {
           <td><span class="row" style="gap:6px;flex-wrap:nowrap">${swatch(colorHex(c.color), colorName(c.color))}<span><strong>${c.id}. ${c.name}</strong></span></span></td>
           <td class="small">${c.material} · ${c.season}</td><td class="small">${c.budget[0]}–${c.budget[1]} €</td><td><span class="tag ${c.priority === 'Base' ? 'tag-gold' : ''}">${c.priority}</span></td>
           <td>${st.owned ? html`<select data-link="${c.id}" aria-label="Relier ${c.name} à une fiche">${options(candidates.map((g) => [g.id, g.name]), st.garmentId || '', { empty: candidates.length ? 'Relier à une fiche…' : 'Aucune fiche compatible' })}</select>${!linked ? html`<a class="small" href="#/wardrobe/new?capsule=${c.id}">Créer la fiche</a>` : ''}${st.auto ? html`<div class="small"><span class="tag tag-ok">Détectée</span>${st.quality === 1 ? html` <span class="muted">teinte proche : ${linked?.color?.name || ''}</span>` : ''}</div>` : ''}`
-            : html`<span class="row" style="gap:6px"><a class="btn btn-sm" href="#/shopping?q=${encodeURIComponent(buildQuery({ category: c.name.toLowerCase(), material: c.material.toLowerCase(), budgetMin: c.budget[0], budgetMax: c.budget[1] }))}">Chercher</a><button class="btn btn-sm btn-ghost" data-util="${c.id}">Utilité ?</button></span><span class="small muted" data-utilout="${c.id}"></span>`}</td></tr>`;
+            : html`<span class="row" style="gap:6px"><a class="btn btn-sm" href="#/shopping?q=${encodeURIComponent(buildQuery({ category: c.name.toLowerCase(), material: c.material.toLowerCase(), budgetMin: c.budget[0], budgetMax: c.budget[1] }))}">Chercher</a><a class="btn btn-sm" href="${tiersHref({ sub: c.sub, name: c.name, color: c.color, material: c.material })}">3 gammes</a><button class="btn btn-sm btn-ghost" data-util="${c.id}">Utilité ?</button></span><span class="small muted" data-utilout="${c.id}"></span>`}</td></tr>`;
       })}</tbody></table></div>
       <p class="small muted">Cocher « possédée » ne crée pas de vêtement : reliez la pièce à une fiche réelle du dressing pour qu'elle soit utilisée par les modèles et le styliste.</p>`);
     main.querySelectorAll('[data-sset]').forEach((b) => b.onclick = () => { styleSet = b.dataset.sset; draw(); });
@@ -86,7 +87,7 @@ function stylesSection(all, set, wished) {
       ${c.items.map((it, i) => html`<div class="kit-row"><span class="small">${it.match?.quality === 2 ? '✓' : it.match ? '≈' : '✗'} <strong>${it.name}</strong><br><span class="muted">${it.match ? (it.match.quality === 2 ? it.match.garment.name : `${it.match.garment.name} (couleur à revoir)`) : `À acheter · ${it.budget[0]}–${it.budget[1]} €`}</span></span>
         ${!it.match ? (wished.has(`${c.id}|${i}`) ? html`<span class="tag tag-ok">Dans mes achats</span>` : html`<button class="btn btn-sm" data-kitwish="${c.id}|${i}">${icon('plus')} Acheter</button>`) : ''}</div>`)}</div>`)}</div>
     ${buy.length ? html`<div class="card" style="margin-top:12px"><h3>À acheter pour vos styles (${buy.length})</h3><p class="small muted">Par ordre d'importance de vos styles. « Acheter » l'ajoute à votre liste d'envies ; rien n'est commandé. Vérifiez chaque article avec « Avant d'acheter ».</p>
-      <ul class="clean small">${buy.slice(0, 8).map(({ c, it }) => html`<li style="margin:6px 0"><strong>${it.name}</strong> — style ${c.label} : ${it.why}. <span class="muted">${it.material}, ${it.budget[0]}–${it.budget[1]} €.</span> <a href="#/shopping?q=${encodeURIComponent(buildQuery({ category: it.name.toLowerCase(), material: it.material.toLowerCase(), budgetMin: it.budget[0], budgetMax: it.budget[1] }))}">Chercher</a></li>`)}</ul></div>`
+      <ul class="clean small">${buy.slice(0, 8).map(({ c, it }) => html`<li style="margin:6px 0"><strong>${it.name}</strong> — style ${c.label} : ${it.why}. <span class="muted">${it.material}, ${it.budget[0]}–${it.budget[1]} €.</span> <a href="#/shopping?q=${encodeURIComponent(buildQuery({ category: it.name.toLowerCase(), material: it.material.toLowerCase(), budgetMin: it.budget[0], budgetMax: it.budget[1] }))}">Chercher</a> · <a href="${tiersHref({ sub: it.sub, name: it.name, color: it.color, material: it.material })}">3 gammes</a></li>`)}</ul></div>`
       : html`<div class="callout" style="margin-top:12px">${icon('check')} Votre dressing a toutes les pièces clés de ces styles.</div>`}
   </section>`;
 }

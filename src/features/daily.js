@@ -8,7 +8,7 @@ import { recommend, comboKey, isAvailable } from '../domain/recommend.js';
 import { identifyStyle } from '../domain/style-id.js';
 import { prepChecklist } from '../domain/prep.js';
 import { decodeDressCode } from '../domain/dresscode.js';
-import { manualWeather, weatherSummary, isStale, climateFeel } from '../domain/weather.js';
+import { manualWeather, weatherSummary, isStale, climateFeel, weatherAtHour } from '../domain/weather.js';
 import { MODE_STYLES } from '../domain/scoring.js';
 import { forecast } from '../services/weather.js';
 import { PERIODS, periodAt, nextChange, daysSinceChange, seasonalPlan } from '../domain/seasonal.js';
@@ -51,11 +51,14 @@ export async function renderDaily(box, { onShowAll } = {}) {
   const saved = (await store.repo.kvGet(KEY(), {})) || {};
   const st = { occasionId: saved.date === today && saved.occasionId ? saved.occasionId : defaultOccasion(now, store.profile.kind), offset: 0, showProposal: false, imposed: {}, colder: 0, warmKeep: null, warmMode: null, warmPrev: null };
   setHTML(box, html`<section class="card card-accent"><p class="muted"><span class="loader"></span> Votre tenue du jour se prépare…</p></section>`);
-  const [all, wl, cal, outs, prefs, w0, w1] = await Promise.all([loadGarments(), loadWearlog(), loadCalendar(), loadOutfits(), loadPrefs(), weatherFor(0), weatherFor(1)]);
+  const [all, wl, cal, outs, prefs, w0day, w1] = await Promise.all([loadGarments(), loadWearlog(), loadCalendar(), loadOutfits(), loadPrefs(), weatherFor(0), weatherFor(1)]);
   const mode = preferredMode(store.profile.styleMix);
   const wornToday = wl.filter((w) => w.date === today).pop();
   const plannedToday = cal.find((c) => c.date === today && c.status === 'planned');
   const plannedTomorrow = cal.find((c) => c.date === tomorrow);
+  // Rendez-vous à heure fixe aujourd'hui : la tenue suit la météo de ce moment-là, pas la moyenne du jour
+  const appt = cal.filter((c) => c.date === today && c.time && c.status !== 'cancelled').sort((a, b) => a.time.localeCompare(b.time))[0];
+  const w0 = appt && w0day.real && w0day.w?.hours ? { ...w0day, w: weatherAtHour(w0day.w, appt.time), appt } : w0day;
   // Un rendez-vous de l'agenda aujourd'hui donne l'occasion du jour (sauf si vous en avez choisi une autre)
   if (!(saved.date === today && saved.occasionId) && plannedToday?.occasionId && OCCASION_BY_ID[plannedToday.occasionId]) st.occasionId = plannedToday.occasionId;
   const occTomorrow = (plannedTomorrow?.occasionId && OCCASION_BY_ID[plannedTomorrow.occasionId]) ? plannedTomorrow.occasionId : defaultOccasion(tomorrowD, store.profile.kind);
@@ -123,7 +126,7 @@ export async function renderDaily(box, { onShowAll } = {}) {
       }
     }
     const occChips = () => html`<div class="chips chips-scroll" role="group" aria-label="Ma journée" style="margin:10px 0">${QUICK_OCCASIONS.map((id) => html`<button class="chip" data-occ="${id}" aria-pressed="${st.occasionId === id}">${OCCASION_BY_ID[id].name}</button>`)}<button class="chip chip-gold" data-dresscode>🎟️ Dress code ?</button></div>`;
-    const wxLine = (w) => html`${weatherSummary(w.w)} <span class="small muted">· ${w.real ? `${w.w.place}, ${w.w.source}` : 'estimation saisonnière — activez la météo pour plus de précision'}</span>`;
+    const wxLine = (w) => html`${w.appt ? html`<strong>À ${w.w.atTime} (${w.appt.title}) :</strong> ${Math.round(w.w.feel)} °C ressentis${w.w.rain ? ', pluie probable' : ''} · ` : ''}${weatherSummary(w.w)} <span class="small muted">· ${w.real ? `${w.w.place}, ${w.w.source}` : 'estimation saisonnière — activez la météo pour plus de précision'}</span>`;
 
     const warmthBar = (b) => {
       const prev = st.warmPrev; const changes = [];

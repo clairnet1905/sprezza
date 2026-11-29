@@ -174,10 +174,10 @@ async function reviewEvents(evs, { all, cal, main }) {
         const r = recommend({ garments: all, occasionId: d.main.occasionId, date: new Date(`${d.date}T09:00:00`), prefs, weather: null });
         const o = r.options[0];
         if (!o) { // pas de tenue complète : le rendez-vous est quand même noté, avec ce qui manque
-          await store.repo.put('calendar', { id: uid('cal'), profileId: pid(), date: d.date, occasionId: d.main.occasionId, outfitId: null, title, status: 'planned', note: r.info.missing.map((x) => x.text).join(' ') || 'Pas de tenue complète dans le dressing pour cette occasion.' });
+          await store.repo.put('calendar', { id: uid('cal'), profileId: pid(), date: d.date, occasionId: d.main.occasionId, outfitId: null, title, status: 'planned', time: d.main.time || null, note: r.info.missing.map((x) => x.text).join(' ') || 'Pas de tenue complète dans le dressing pour cette occasion.' });
           incomplete.push(`${title} (${OCCASION_BY_ID[d.main.occasionId]?.name})`); continue;
         }
-        await addToCalendar(o.pieces, { date: d.date, occasionId: d.main.occasionId, title, silent: true });
+        await addToCalendar(o.pieces, { date: d.date, occasionId: d.main.occasionId, title, time: d.main.time || null, silent: true });
         n++;
       }
       for (const r of picked) done[r.uid] = r.date;

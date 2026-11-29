@@ -509,3 +509,4 @@ button.piece-pick:hover > .piece, button.piece-pick:focus-visible > .piece { bor
   .chips-scroll > * { flex: 0 0 auto; }
   .daily-grid > :last-child { order: -1; } /* les photos de la tenue d'abord, la liste des pièces ensuite */
 }
+.tier-card.tier-best { border-left: 4px solid var(--ok, #3c8d5a); }

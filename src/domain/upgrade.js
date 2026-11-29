@@ -77,6 +77,17 @@ const SPECIALTY = { haut: /polo|maille|chemise|basique|m[ée]rinos|oxford|classi
 const ONLY = (why) => (why.match(/^(Chemises|Chaussures|Tailoring)/i) || [])[1]?.toLowerCase();
 const TIER_FOR = (price, work) => (work ? [1, 2] : !price ? [2, 3] : price < 40 ? [2, 3] : price < 120 ? [3] : [3, 4]);
 
+/** Boutiques adaptées à une pièce et à une gamme (tiers 1 accessible … 5 luxe), avec un lien de recherche direct. */
+export function pickShops({ sub, category, query, gender = 'homme', tiers = [2, 3], max = 6 }) {
+  const cat = category === 'chaussures' ? 's' : 'h';
+  const spe = SPECIALTY[category] || /./;
+  const fitsShop = (r) => { const only = ONLY(r.why); if (only === 'chemises') return /chemise/.test(sub); if (only === 'chaussures') return category === 'chaussures'; if (only === 'tailoring') return ['blazer', 'veste-costume', 'pantalon-costume', 'pantalon', 'flanelle'].includes(sub); return true; };
+  return RETAILERS.filter((r) => !['Vinted', 'Vestiaire Collective'].includes(r.name) && tiers.includes(r.tier) && (r.cats.includes(cat) || r.cats.includes('m')) && (gender === 'homme' ? r.cats.includes('h') || r.cats.includes('m') || (cat === 's' && r.cats.includes('s')) : r.cats.includes('f')) && fitsShop(r))
+    .map((r) => ({ r, score: (spe.test(r.why) ? 2 : 0) + (r.search ? 1 : 0) }))
+    .sort((a, b) => b.score - a.score || b.r.tier - a.r.tier).slice(0, max)
+    .map(({ r }) => ({ name: r.name, why: r.why, tier: r.tier, url: r.search ? r.search(query, gender) : siteSearchUrl(r.url, query) }));
+}
+
 /**
  * Plan de remplacement : comment trouver la même pièce en mieux.
  * @param g — la fiche à remplacer ; reasons — clés de REPLACE_REASONS
@@ -106,13 +117,7 @@ export function upgradePlan(g, reasons = [], { profile = {}, budgets = {} } = {}
   const lo = old ? Math.round(old * (spec.work ? 1 : 1.3)) : null; const hi = old ? Math.round(old * (spec.work ? 1.6 : 2.5)) : null;
   const priceRange = old ? [lo, capBudget ? Math.min(hi, capBudget) : hi] : null;
   const tiers = TIER_FOR(old, spec.work);
-  const cat = g.category === 'chaussures' ? 's' : 'h';
-  const spe = SPECIALTY[g.category] || /./;
-  const fitsShop = (r) => { const only = ONLY(r.why); if (only === 'chemises') return /chemise/.test(g.sub); if (only === 'chaussures') return g.category === 'chaussures'; if (only === 'tailoring') return ['blazer', 'veste-costume', 'pantalon-costume', 'pantalon', 'flanelle'].includes(g.sub); return true; };
-  const shops = RETAILERS.filter((r) => r.name !== 'Vinted' && tiers.includes(r.tier) && (r.cats.includes(cat) || r.cats.includes('m')) && (gender === 'homme' ? r.cats.includes('h') || r.cats.includes('m') || (cat === 's' && r.cats.includes('s')) : r.cats.includes('f')) && fitsShop(r))
-    .map((r) => ({ r, score: (spe.test(r.why) ? 2 : 0) + (r.search ? 1 : 0) }))
-    .sort((a, b) => b.score - a.score || b.r.tier - a.r.tier).slice(0, 6)
-    .map(({ r }) => ({ name: r.name, why: r.why, tier: r.tier, url: r.search ? r.search(shortQuery, gender) : siteSearchUrl(r.url, shortQuery) }));
+  const shops = pickShops({ sub: g.sub, category: g.category, query: shortQuery, gender, tiers });
   const vinted = RETAILERS.find((r) => r.name === 'Vinted');
   if (vinted && !spec.work) shops.push({ name: 'Vinted', why: 'La même qualité d\'occasion, souvent 2 à 3 fois moins chère : vérifiez l\'état et les mesures', tier: 1, url: vinted.search(shortQuery), secondHand: true });
   return { query, shortQuery, better: spec.better, checks: spec.checks, why, priceRange, shops, googleShopping: `https://www.google.com/search?udm=28&q=${encodeURIComponent(query)}` };

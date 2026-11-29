@@ -23,6 +23,12 @@ export function parseOpenMeteo(json, { dayIndex = 0, place = '', fetchedAt = new
     precip: num(d.precipitation_sum), precipProb: num(d.precipitation_probability_max), wind: num(d.wind_speed_10m_max),
     source: 'Open-Meteo (open-meteo.com)', fetchedAt, manual: false,
   };
+  // Heure par heure pour ce jour : { '14': { feel, pop } }
+  const h = json?.hourly;
+  if (h && Array.isArray(h.time)) {
+    w.hours = {};
+    h.time.forEach((t, i) => { if (String(t).startsWith(w.date)) w.hours[String(t).slice(11, 13)] = { feel: h.apparent_temperature?.[i] ?? null, pop: h.precipitation_probability?.[i] ?? null }; });
+  }
   return enrich(w);
 }
 
@@ -66,4 +72,19 @@ export function weatherSummary(w) {
   if (w.precip !== null) parts.push(w.manual ? (w.rain ? 'pluie prévue' : 'pas de pluie') : `pluie ${w.precip} mm${w.precipProb !== null ? ` (${w.precipProb} %)` : ''}`);
   if (w.wind !== null && !w.manual) parts.push(`vent ${Math.round(w.wind)} km/h`);
   return parts.join(' · ');
+}
+
+/**
+ * Météo au moment d'un rendez-vous (« 14:30 ») : ressenti et pluie de l'heure (et de l'heure suivante).
+ * Sans détail horaire, la météo du jour est rendue telle quelle.
+ */
+export function weatherAtHour(w, time) {
+  const hh = /^(\d{2}):/.exec(time || '')?.[1];
+  if (!w || !hh || !w.hours) return w;
+  const next = String(Math.min(23, Number(hh) + 1)).padStart(2, '0');
+  const slots = [w.hours[hh], w.hours[next]].filter((x) => x && typeof x.feel === 'number');
+  if (!slots.length) return w;
+  const feel = Math.round(slots.reduce((a, x) => a + x.feel, 0) / slots.length * 10) / 10;
+  const pop = Math.max(...slots.map((x) => x.pop ?? 0));
+  return { ...w, feel, coldest: Math.min(feel, w.coldest ?? feel), rain: pop >= 55, cold: feel < 11, hot: feel >= 24, atTime: `${Number(hh)} h`, popAt: pop };
 }

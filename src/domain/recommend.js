@@ -12,6 +12,7 @@ import { looksFor, explainOutfit } from './explain.js';
 import { identifyStyle } from './style-id.js';
 import { howToWear } from './how-to-wear.js';
 import { faceFit } from './carnation.js';
+import { materialClimate, materialWeatherFit, materialStyleFit } from './materials.js';
 
 const TOP_K = 6;
 const BELT_BOTTOMS = ['pantalon', 'pantalon-costume', 'chino', 'jean', 'flanelle', 'bermuda'];
@@ -45,7 +46,7 @@ export function workKitStatus(garments = []) {
 
 export function roleOf(g) { return SUB_INFO[g.sub]?.role || ({ haut: 'top', bas: 'bottom', veste: 'layer', manteau: 'outer', chaussures: 'shoes', ceinture: 'belt', accessoire: 'accessory' })[g.category]; }
 export function isAvailable(g) { return AVAILABLE_STATES.includes(g.availability || 'clean'); }
-function warmthOf(g) { return g.warmth ?? SUB_INFO[g.sub]?.warmth ?? 2; }
+function warmthOf(g) { return g.warmth ?? Math.max(1, Math.min(5, (SUB_INFO[g.sub]?.warmth ?? 2) + (materialClimate(g)?.adj || 0))); } // la matière corrige le type (flanelle +1, lin −1)
 function inSeason(g, season) { return !g.seasons?.length || g.seasons.includes(season); }
 /**
  * Caractère propre à chaque occasion : pièces attendues (bonus) ou déplacées (malus), envie d'une veste,
@@ -340,6 +341,10 @@ export function recommend(input) {
       if (prefs.lowCombos?.includes(comboKey(pieces))) { rank -= 4; bonus.push('−4 tenue mal notée après l\'avoir portée'); }
       if (prefs.dislikedCombos?.includes(comboKey(pieces))) { rank -= 40; bonus.push('−40 tenue que vous n\'aimez pas'); }
       if (top && bottom && prefs.dislikedPairs?.includes(`${top.id}|${bottom.id}`)) { rank -= 8; bonus.push('−8 association haut + bas que vous n\'aimez pas'); }
+      { const mf = [top, layer, bottom, outer].filter(Boolean).reduce((a, g) => a + materialWeatherFit(g, env).delta, 0);
+        if (mf) { rank += mf; bonus.push(`${mf > 0 ? '+' : '−'}${Math.abs(Math.round(mf * 10) / 10)} matières ${mf > 0 ? 'de saison' : 'hors saison'}`); }
+        const ms = [top, layer, bottom].filter(Boolean).reduce((a, g) => a + materialStyleFit(g, mode), 0);
+        if (ms) { rank += ms; bonus.push(`+${Math.round(ms * 10) / 10} matières typiques du style`); } }
       if (prefs.carnation) { const ff = faceFit(pieces, prefs.carnation); if (ff.delta) { rank += ff.delta; bonus.push(`${ff.delta > 0 ? '+' : '−'}${Math.abs(ff.delta)} couleurs et contraste selon votre carnation`); } }
       if (needsOuter(env) && !outer) { rank -= 4; bonus.push('−4 couche extérieure manquante'); }
       if (!needsOuter(env) && env.mild && outer) { const fit = env.feel < 14 && warmthOf(outer) <= 4 ? 1.5 : -2; rank += fit; if (fit > 0) bonus.push('+1.5 couche légère pour la fraîcheur'); }
@@ -384,6 +389,8 @@ function decorate(pick, { occasion, env, pools, list, ctxBase }) {
   const ex = explainOutfit(p, { occasion, env, mode: pick.mode, fitOf: (g) => occasionFit(g, occasion), seed });
   reasons.push(...ex.reasons);
   reasons.push(`Couleurs — ${lowerFirst(h.name)} : ${[...new Set(colorIds)].map(colorName).join(', ')}. ${h.text}`);
+  const matNotes = [...new Set([p.top, p.layer, p.bottom, p.outer].filter(Boolean).map((g) => materialWeatherFit(g, env).note).filter(Boolean))];
+  if (matNotes.length) reasons.push(`Matières : ${lowerFirst(matNotes.join(' ; '))}.`);
   const ff = ctxBase.prefs?.carnation ? faceFit(p, ctxBase.prefs.carnation) : null;
   if (ff?.notes.length) reasons.push(`Votre carnation : ${lowerFirst(ff.notes.join(' ; '))}.`);
   const of = outfitFormality(p);

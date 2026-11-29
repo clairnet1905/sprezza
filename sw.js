@@ -1,5 +1,5 @@
 // Service worker SPREZZA : coque applicative hors ligne, polices en cache, API jamais mise en cache.
-const VERSION = 'sprezza-v70';
+const VERSION = 'sprezza-v71';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'src/styles.css', 'src/app.js', 'src/state.js',
   'src/lib/html.js', 'src/components/ui.js', 'src/components/mannequin.js', 'src/repositories/db.js',
@@ -10,7 +10,7 @@ const SHELL = [
   'src/features/shopping.js', 'src/features/favorites.js', 'src/features/calendar.js', 'src/features/capsule.js', 'src/features/profile.js', 'src/features/settings.js', 'src/features/more.js',
   'src/features/week.js', 'src/features/protect.js', 'src/components/lookbook.js', 'src/components/dressed.js', 'src/data/workwear.js',
   'src/domain/audit.js', 'src/domain/calendar-import.js', 'src/domain/carnation.js', 'src/domain/dresscode.js', 'src/domain/explain.js', 'src/domain/how-to-wear.js',
-  'src/domain/prep.js', 'src/domain/purchase.js', 'src/domain/style-id.js', 'src/domain/upgrade.js', 'src/domain/week-plan.js', 'src/services/google-calendar.js',
+  'src/domain/prep.js', 'src/domain/purchase.js', 'src/domain/style-id.js', 'src/domain/upgrade.js', 'src/domain/week-plan.js', 'src/domain/materials.js', 'src/domain/tiers.js', 'src/domain/month.js', 'src/services/google-calendar.js',
   'assets/icons/icon.svg', 'assets/icons/icon-192.png', 'assets/icons/icon-512.png', 'assets/icons/apple-touch-icon.png',
 ];
 

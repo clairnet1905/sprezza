@@ -27,6 +27,7 @@ export async function forecast(place, { dayIndex = 0 } = {}) {
   const params = new URLSearchParams({
     latitude: String(place.lat), longitude: String(place.lon),
     daily: 'temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max',
+    hourly: 'apparent_temperature,precipitation_probability', // pour la météo à l'heure du rendez-vous
     timezone: place.tz || 'Europe/Paris', forecast_days: '7',
   });
   const json = await fetchJSON(`${FORECAST}?${params}`);

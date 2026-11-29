@@ -23,6 +23,7 @@ import { cutout, CUTOUT_DOWNLOAD_MB } from '../services/cutout.js';
 import { garmentCard, AVAIL_LABEL, deleteGarment, proposalCard, saveOutfit, wearOutfit, workKitBlock } from './shared.js';
 import { navigate } from '../app.js';
 import { renderDetail, REPLACE_LABEL, replaceDialog } from './wardrobe.js';
+import { tiersHref } from '../domain/tiers.js';
 
 const LEVEL = { high: ['Prioritaire', 'tag-danger'], mid: ['Important', 'tag-warn'], low: ['À prévoir', ''] };
 export async function renderBilan(main) {
@@ -52,7 +53,7 @@ export async function renderBilan(main) {
       <div class="stat" style="min-width:34px">${i + 1}</div>${swatch(colorHex(b.item.color), b.item.name)}
       <div style="flex:1"><strong>${b.item.name}</strong> <span class="small muted">· ${b.item.material} · ${b.item.budget[0]}–${b.item.budget[1]} €</span>
         <div class="small">${b.why}.</div>
-        <div class="btn-row" style="margin-top:6px"><a class="btn btn-sm" href="#/shopping?q=${encodeURIComponent(q(b.item))}">${icon('search')} La chercher</a><a class="btn btn-sm btn-ghost" href="#/wardrobe/new?capsule=${b.item.id}">Je l'ai déjà : créer la fiche</a></div></div></div></div>`)}</div>`
+        <div class="btn-row" style="margin-top:6px"><a class="btn btn-sm" href="#/shopping?q=${encodeURIComponent(q(b.item))}">${icon('search')} La chercher</a><a class="btn btn-sm" href="${tiersHref({ sub: b.item.sub, name: b.item.name, color: b.item.color, material: b.item.material })}">💶 3 gammes de prix</a><a class="btn btn-sm btn-ghost" href="#/wardrobe/new?capsule=${b.item.id}">Je l'ai déjà : créer la fiche</a></div></div></div></div>`)}</div>`
     : html`<div class="card"><p class="muted">Aucun achat ne changerait vraiment votre dressing : il est déjà bien construit.</p></div>`}
 
     <h2>Ce qui manque vraiment</h2>
@@ -277,3 +278,29 @@ export async function renderUpgrade(main, g) {
   });
 }
 
+
+// ---------------------------------------------------------------- Bilan du mois
+export async function renderMonth(main, monthArg) {
+  const { monthReport } = await import('../domain/month.js');
+  const now = new Date(); const cur = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const month = /^\d{4}-\d{2}$/.test(monthArg || '') ? monthArg : cur;
+  const shift = (k) => { const d = new Date(`${month}-15T12:00:00`); d.setMonth(d.getMonth() + k); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+  const [all, wl] = await Promise.all([loadGarments(), loadWearlog()]);
+  const r = monthReport({ garments: all, wearlog: wl, month, budget: store.profile.monthlyBudget || null });
+  const label = new Date(`${month}-15T12:00:00`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+  const gLink = (g, extra = '') => html`<a href="#/wardrobe/${g.id}">${g.name}</a>${extra}`;
+  setHTML(main, html`<div class="page-head"><div class="eyebrow">Bilan du mois</div><h1 style="text-transform:capitalize">${label}</h1>
+    <div class="btn-row"><a class="btn btn-sm" href="#/wardrobe/month/${shift(-1)}">← Mois précédent</a>${month < cur ? html`<a class="btn btn-sm" href="#/wardrobe/month/${shift(1)}">Mois suivant →</a>` : ''}</div></div>
+    <div class="grid-3">
+      <div class="card"><div class="stat">${r.days}</div><div class="small muted">jours avec une tenue enregistrée</div></div>
+      <div class="card"><div class="stat">${r.spent} €</div><div class="small muted">${r.budget ? `dépensés sur ${r.budget} € de budget` : 'dépensés (budget mensuel : à fixer dans Profil)'}</div></div>
+      <div class="card"><div class="stat">${r.avgLook ?? '—'}${r.avgLook ? html`<span class="small">/5</span>` : ''}</div><div class="small muted">note moyenne de vos tenues${r.compliments ? ` · ${r.compliments} compliment${r.compliments > 1 ? 's' : ''}` : ''}</div></div>
+    </div>
+    ${r.tips.length ? html`<div class="callout" style="margin-top:14px"><strong>Mes conseils</strong><ul class="ticks small">${r.tips.map((t) => html`<li>${t}</li>`)}</ul></div>` : ''}
+    <div class="grid-2" style="align-items:start;margin-top:14px">
+      <section class="card"><h2 style="margin-top:0">Les plus portées</h2>${r.top.length ? html`<ul class="clean">${r.top.map(({ g, n }) => html`<li style="padding:5px 0">${swatch(g.color?.hex, g.color?.name)} ${gLink(g)} <span class="muted small">· ${n} fois</span></li>`)}</ul>` : html`<p class="small muted">Aucune tenue enregistrée ce mois-ci. Touchez « Je la porte » sur la tenue du jour.</p>`}</section>
+      <section class="card"><h2 style="margin-top:0">Celles qui dorment</h2>${r.sleeping.length ? html`<p class="small muted">Pas portées depuis au moins deux mois.</p><ul class="clean">${r.sleeping.map((g) => html`<li style="padding:5px 0">${swatch(g.color?.hex, g.color?.name)} ${gLink(g)}</li>`)}</ul>` : r.tracking ? html`<p class="small">${icon('check')} Toutes vos pièces ont servi récemment.</p>` : html`<p class="small muted">Je saurai lesquelles dorment quand vous enregistrerez vos tenues (« Je la porte »).</p>`}</section>
+      <section class="card"><h2 style="margin-top:0">Coût par port</h2>${r.best.length ? html`<p class="small"><strong>Les plus rentables :</strong></p><ul class="clean small">${r.best.map((x) => html`<li style="padding:3px 0">${gLink(x.g)} : ${fmtEUR(x.cost)} par port (${x.n} ports)</li>`)}</ul>${r.worst.length ? html`<p class="small"><strong>À porter plus souvent :</strong></p><ul class="clean small">${r.worst.map((x) => html`<li style="padding:3px 0">${gLink(x.g)} : ${fmtEUR(x.cost)} par port</li>`)}</ul>` : ''}` : html`<p class="small muted">Renseignez le prix de vos pièces sur leur fiche pour voir ce que coûte chaque port.</p>`}</section>
+      <section class="card"><h2 style="margin-top:0">Achats du mois</h2>${r.bought.length ? html`<ul class="clean small">${r.bought.map((g) => html`<li style="padding:3px 0">${gLink(g)} · ${fmtEUR(g.price)}</li>`)}</ul>` : html`<p class="small muted">Aucun achat enregistré ce mois-ci.</p>`}</section>
+    </div>`);
+}

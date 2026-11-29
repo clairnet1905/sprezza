@@ -7,6 +7,7 @@ import { COLOR_TRAITS } from '../data/colors.js';
 import { CAPSULE } from '../data/capsule.js';
 import { WORK_KIT } from '../data/workwear.js';
 import { wardrobeGaps, occasionCoverage, AUDIT_OCCASIONS } from './audit.js';
+import { materialBuyTiming } from './materials.js';
 
 const WEAR_ROLES = ['top', 'bottom', 'layer', 'outer', 'shoes'];
 const dist = (a, b) => { const x = hexToRgb(colorHex(a)); const y = hexToRgb(colorHex(b)); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
@@ -81,6 +82,8 @@ export function evaluatePurchase(cand, garments = [], { date = new Date(), weath
     const { excluded } = hardFilter([hypo], { occasion: null, env });
     if (excluded.length) add('warn', `Pas pour tout de suite : ${excluded[0][1]}. Achat à faire plutôt en fin de saison (soldes) si besoin.`);
   }
+
+  { const t = materialBuyTiming(cand.material, date); if (t) add('warn', `${t}.`); }
 
   // 7. Prix
   let costPerWear = null;
