@@ -16,10 +16,10 @@ import { colorHex } from '../domain/colors.js';
 import { piecesList } from './shared.js';
 
 export async function render(main, params, query) {
-  const tab = params[0] || 'search';
+  const tab = params[0] || (query?.get('q') ? 'search' : 'check'); // sans précision : directement « Vérifier un article »
   setHTML(main, html`<div class="page-head"><div class="eyebrow">Shopping intelligent</div><h1>Shopping</h1>
     <p class="lede">Le point de départ est votre dressing : une pièce à acheter doit apporter une utilité claire, idéalement au moins trois tenues supplémentaires. Retouche, seconde main ou pièce existante d'abord.</p></div>
-    <nav class="tabs" aria-label="Sections shopping">${[['check', 'Avant d\'acheter'], ['search', 'Rechercher'], ['wishlist', 'Liste d\'envies'], ['directory', 'Annuaire'], ['history', 'Achats']].map(([id, l]) => html`<a href="#/shopping/${id}" ${tab === id ? raw('aria-current="page"') : ''}>${l}</a>`)}</nav><div id="stab"></div>`);
+    <nav class="tabs" aria-label="Sections shopping">${[['check', 'Vérifier un article'], ['search', 'Rechercher'], ['wishlist', 'Liste d\'envies'], ['directory', 'Annuaire'], ['history', 'Achats']].map(([id, l]) => html`<a href="#/shopping/${id}" ${tab === id ? raw('aria-current="page"') : ''}>${l}</a>`)}</nav><div id="stab"></div>`);
   const box = main.querySelector('#stab');
   if (tab === 'wishlist') return renderWishlist(box, params[1]);
   if (tab === 'directory') return renderDirectory(box);
@@ -271,7 +271,7 @@ async function renderCheck(box, query) {
   const all = replaced ? all0.filter((g) => g.id !== replaced.id) : all0; // l'ancienne pièce ne compte pas comme « doublon »
   const st = { cand: { sub: '', color: '', material: '', price: '', name: '', brand: '', url: '', ref: '' }, note: '', photo: null };
   setHTML(box, html`<section class="card card-accent">
-    <h2 style="margin-top:0">Faut-il l'acheter ?</h2>
+    <h2 style="margin-top:0">Vérifier un article : faut-il l'acheter ?</h2>
     ${replaced ? html`<div class="callout small" style="margin-bottom:10px">Pour remplacer <strong>${replaced.name}</strong>${replaced.material ? ` (${replaced.material})` : ''}${replaced.price ? `, ${replaced.price} €` : ''} : je vérifie aussi que l'article est vraiment mieux.</div>` : ''}
     <p class="small">Collez le <strong>lien</strong> de l'article, ou écrivez la <strong>marque, la référence et une description</strong> (ex. « Uniqlo pull col rond mérinos marine 39,90 € »). Une <strong>photo</strong> aide pour la couleur. SPREZZA compare avec votre dressing et vous dit si l'achat est utile.</p>
     <div class="field"><label for="pcin">Lien, marque, référence ou description</label><textarea id="pcin" rows="3" placeholder="https://… ou « Zara chino marron clair 0347/890 29,95 € »">${query?.get('q') || ''}</textarea></div>
