@@ -962,6 +962,15 @@ test('JSON : le nom de la couleur prime sur le code hex ; deuxième couleur seul
   ok(mk({ couleur: 'Turquoise fluo', couleur_hex: '#00E5D0' }).colorHex === '#00E5D0', 'couleur inconnue : code hex gardé');
 });
 
+test('Superposition : surchemise + manteau par le froid seulement, pas de manteau épais par temps doux', () => {
+  const W = [G('chemise', 'haut', 'white'), G('pull', 'haut', 'navy', { material: 'Laine' }), G('chino', 'bas', 'beige'), G('jean', 'bas', 'mid-blue'), G('surchemise', 'veste', 'olive', { material: 'Laine' }), G('blazer', 'veste', 'navy'), G('manteau', 'manteau', 'camel', { material: 'Laine' }), G('parka', 'manteau', 'navy'), G('chelsea', 'chaussures', 'chocolate'), G('derbies', 'chaussures', 'chocolate')];
+  const at = (t) => recommend({ garments: W, occasionId: 'daily', profileId: 'p', weather: { temp: t, feel: t, tempMax: t + 2, tempMin: t - 2, pop: 0, wind: 5, code: 1 }, now: Date.parse('2026-12-01T08:00:00Z') }).options.slice(0, 3);
+  const casualPlusCoat = (o) => o.pieces.layer && o.pieces.outer && !['blazer', 'veste-costume'].includes(o.pieces.layer.sub);
+  ok(!at(12).some(casualPlusCoat) && !at(15).some(casualPlusCoat), 'surchemise sous un manteau par temps doux');
+  ok(!at(15).some((o) => o.pieces.outer?.sub === 'manteau'), 'manteau en laine par 15 °C');
+  ok(at(-2).some(casualPlusCoat), 'la superposition reste proposée par grand froid');
+});
+
 test('Trouver en ligne : demande ChatGPT, lecture des articles, classement par gamme', async () => {
   const { priceTiers } = await import('../src/domain/tiers.js');
   const { findPrompt, parseFinds, groupFinds, tierOfPrice, findHref } = await import('../src/domain/finds.js');

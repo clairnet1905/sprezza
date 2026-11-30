@@ -348,6 +348,14 @@ export function recommend(input) {
       if (prefs.carnation) { const ff = faceFit(pieces, prefs.carnation); if (ff.delta) { rank += ff.delta; bonus.push(`${ff.delta > 0 ? '+' : '−'}${Math.abs(ff.delta)} couleurs et contraste selon votre carnation`); } }
       if (needsOuter(env) && !outer) { rank -= 4; bonus.push('−4 couche extérieure manquante'); }
       if (!needsOuter(env) && env.mild && outer) { const fit = env.feel < 14 && warmthOf(outer) <= 4 ? 1.5 : -2; rank += fit; if (fit > 0) bonus.push('+1.5 couche légère pour la fraîcheur'); }
+      // Superposition veste + manteau : logique par le froid, de trop dès qu'il fait doux.
+      if (layer && outer && !forced.layer && !forced.outer) {
+        const tailored = ['blazer', 'veste-costume'].includes(layer.sub);
+        const feel = env.feel ?? 12;
+        if (feel >= 10 && !tailored) { const w = feel >= 13 ? 4 : 2.5; rank -= w; bonus.push(`−${w} ${SUB_INFO[layer.sub]?.name.toLowerCase() || 'veste'} sous un manteau : trop chaud par ${Math.round(feel)} °C, l'un ou l'autre suffit`); }
+        else if (feel >= 14 && tailored) { rank -= 1.5; bonus.push('−1.5 veste et manteau : un peu chaud par ce temps'); }
+      }
+      if (outer && !env.cold && !forced.outer && warmthOf(outer) >= 5 && (env.feel ?? 12) >= 13) { rank -= 2.5; bonus.push(`−2.5 ${SUB_INFO[outer.sub]?.name.toLowerCase() || 'manteau'} très chaud pour ${Math.round(env.feel)} °C`); }
       scored.push({ pieces, score: sc, rank: Math.round(rank * 100) / 100, bonus, mode });
       combos++;
     }

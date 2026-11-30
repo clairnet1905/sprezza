@@ -89,9 +89,9 @@ if (typeof document !== 'undefined' && !window.__mannequinZoom) {
   });
 }
 /** Bouton « Photo réaliste » : envoie les photos des pièces et une consigne à ChatGPT (ou une autre app d'images). */
-export function realisticButton(pieces, { occasionId = '' } = {}) {
+export function realisticButton(pieces, { occasionId = '', primary = false } = {}) {
   const ids = ['outer', 'layer', 'top', 'bottom', 'belt', 'shoes'].map((r) => pieces[r]?.id).filter(Boolean);
-  return ids.length ? html`<button type="button" class="btn btn-sm btn-ghost realistic-btn" data-realistic="${ids.join(',')}" data-occ="${occasionId}">${icon('camera')} Voir la tenue portée (photo réaliste)</button>` : '';
+  return ids.length ? html`<button type="button" class="btn btn-sm ${primary ? 'btn-primary' : 'btn-ghost'} realistic-btn" data-realistic="${ids.join(',')}" data-occ="${occasionId}">${icon('camera')} ${primary ? 'Consigne + photos pour ChatGPT' : 'Voir la tenue portée (photo réaliste)'}</button>` : '';
 }
 const ROLE_FR = { outer: 'Manteau', layer: 'Veste', top: 'Haut', bottom: 'Bas', belt: 'Ceinture', shoes: 'Chaussures', accessory: 'Accessoire' };
 export function realisticPrompt(list, opts = {}) {
@@ -157,9 +157,9 @@ export function promptBlock(pieces, { occasion = null, style = null, env = null 
   const text = wearPrompt(pieces, { occasion, style, env });
   const withPhoto = ['outer', 'layer', 'top', 'bottom', 'belt', 'shoes'].map((r) => pieces[r]).filter((g) => g?.photoIds?.length);
   return html`<details class="prompt-block"><summary>${icon('camera')} Consigne pour ChatGPT : voir cette tenue portée</summary>
-    <ol class="small prompt-steps"><li>Touchez <strong>Copier la consigne</strong>.</li><li>Dans ChatGPT, joignez les photos de vos pièces${withPhoto.length ? ` (${withPhoto.length} ont une photo dans le dressing)` : ''}, puis collez la consigne.</li>${store.profile?.selfPhotoId ? html`<li>Votre photo (Profil) est jointe en premier avec « Voir la tenue portée » : ChatGPT vous habille vous.</li>` : html`<li>Pour vous voir vous-même : ajoutez une fois votre photo en pied dans <a href="#/profile">Profil › Ma photo</a>, elle sera jointe automatiquement.</li>`}</ol>
+    <ol class="small prompt-steps"><li>Touchez <strong>Consigne + photos pour ChatGPT</strong> : la consigne est copiée et ${withPhoto.length ? `les ${withPhoto.length} photo(s) de vos pièces sont envoyées avec` : 'aucune pièce n\'a encore de photo'}.</li><li>Sur téléphone, choisissez ChatGPT dans le menu de partage, puis collez la consigne. Sur ordinateur, copiez ou téléchargez les photos depuis la fenêtre qui s'ouvre.</li>${store.profile?.selfPhotoId ? html`<li>Votre photo (Profil) est jointe en premier : ChatGPT vous habille vous.</li>` : html`<li>Pour vous voir vous-même : ajoutez une fois votre photo en pied dans <a href="#/profile">Profil › Ma photo</a>, elle sera jointe automatiquement.</li>`}</ol>
     <textarea class="prompt-text" readonly rows="12" aria-label="Consigne pour ChatGPT">${text}</textarea>
-    <div class="btn-row"><button type="button" class="btn btn-sm btn-primary" data-copyprompt>${icon('copy')} Copier la consigne</button>${realisticButton(pieces, { occasionId: occasion?.id || '' })}<a class="btn btn-sm btn-ghost" href="https://chatgpt.com/" target="_blank" rel="noopener">Ouvrir ChatGPT</a></div>
+    <div class="btn-row">${realisticButton(pieces, { occasionId: occasion?.id || '', primary: true })}<button type="button" class="btn btn-sm" data-copyprompt>${icon('copy')} Copier la consigne seule</button><a class="btn btn-sm btn-ghost" href="https://chatgpt.com/" target="_blank" rel="noopener">Ouvrir ChatGPT</a></div>
   </details>`;
 }
 if (typeof document !== 'undefined' && !window.__copyPrompt) {
@@ -170,6 +170,46 @@ if (typeof document !== 'undefined' && !window.__copyPrompt) {
     await copyText(t.value); toast('Consigne copiée : collez-la dans ChatGPT avec vos photos');
   });
 }
+/** Photos d'une tenue (version boutique détourée si elle existe) et, s'il y en a une, votre photo en premier. */
+async function outfitFiles(gs) {
+  const files = [];
+  const ext = (b) => (b.type || 'image/jpeg').split('/')[1].replace('jpeg', 'jpg');
+  const me = store.profile?.selfPhotoId ? await store.repo.get('photos', store.profile.selfPhotoId) : null;
+  if (me?.blob) files.push(new File([me.blob], `1-moi.${ext(me.blob)}`, { type: me.blob.type || 'image/jpeg' }));
+  for (const g of gs) {
+    let rec = null;
+    for (const pid2 of g.photoIds || []) { const r = await store.repo.get('photos', pid2); if (r?.cutout) { rec = r; break; } if (!rec) rec = r; }
+    if (rec?.blob) files.push(Object.assign(new File([rec.blob], `${g.name.replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 40)}.${ext(rec.blob)}`, { type: rec.blob.type || 'image/jpeg' }), { label: g.name.replace(/\s*\(démo\)/, '') }));
+  }
+  return files;
+}
+/** Planche : toutes les photos en une seule image (à coller d'un coup dans ChatGPT). */
+async function collageBlob(files) {
+  const imgs = (await Promise.all(files.map(async (f) => { try { return { bmp: await createImageBitmap(f), label: f.label || 'Moi' }; } catch { return null; } }))).filter(Boolean);
+  if (!imgs.length) return null;
+  const cols = imgs.length <= 4 ? 2 : 3; const rows = Math.ceil(imgs.length / cols); const cell = 520; const lab = 46;
+  const c = document.createElement('canvas'); c.width = cols * cell; c.height = rows * (cell + lab);
+  const x = c.getContext('2d'); x.fillStyle = '#F4F1EA'; x.fillRect(0, 0, c.width, c.height);
+  x.font = '600 24px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  imgs.forEach(({ bmp, label }, i) => {
+    const cx = (i % cols) * cell; const cy = Math.floor(i / cols) * (cell + lab);
+    const k = Math.min((cell - 24) / bmp.width, (cell - 24) / bmp.height);
+    const w = bmp.width * k; const h = bmp.height * k;
+    x.drawImage(bmp, cx + (cell - w) / 2, cy + (cell - h) / 2, w, h);
+    x.fillStyle = '#1F2A24'; x.fillText(label.length > 34 ? `${label.slice(0, 33)}…` : label, cx + cell / 2, cy + cell + lab / 2 - 6); x.fillStyle = '#F4F1EA';
+  });
+  return new Promise((res) => c.toBlob(res, 'image/png'));
+}
+async function copyPhotos(files) {
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': collageBlob(files) })]);
+    toast('Photos copiées en une image : collez-les dans ChatGPT, puis collez la consigne', { timeout: 6000 }); return true;
+  } catch { toast('Copie d\'image impossible ici : utilisez « Télécharger les photos »'); return false; }
+}
+function downloadPhotos(files) {
+  files.forEach((f, i) => setTimeout(() => { const a = document.createElement('a'); const u = URL.createObjectURL(f); a.href = u; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 3000); }, i * 350));
+  toast(`${files.length} photo(s) téléchargée(s) : joignez-les dans ChatGPT`);
+}
 if (typeof document !== 'undefined' && !window.__realisticBtn) {
   window.__realisticBtn = true;
   document.addEventListener('click', async (e) => {
@@ -179,23 +219,18 @@ if (typeof document !== 'undefined' && !window.__realisticBtn) {
     const gs = (await Promise.all(ids.map((id) => store.repo.get('garments', id)))).filter(Boolean);
     const list = gs.map((g) => [['outer', 'layer', 'top', 'bottom', 'belt', 'shoes'].find((r) => roleOf(g) === r) || 'top', g]);
     const prompt = realisticPrompt(list, { occasion: OCCASION_BY_ID[b.dataset.occ] || null });
-    // Photos : version boutique si elle existe, sinon la photo principale
-    const files = [];
-    const me = store.profile?.selfPhotoId ? await store.repo.get('photos', store.profile.selfPhotoId) : null;
-    if (me?.blob) files.push(new File([me.blob], `1-moi.${(me.blob.type || 'image/jpeg').split('/')[1].replace('jpeg', 'jpg')}`, { type: me.blob.type || 'image/jpeg' }));
-    for (const g of gs) {
-      let rec = null;
-      for (const pid2 of g.photoIds || []) { const r = await store.repo.get('photos', pid2); if (r?.cutout) { rec = r; break; } if (!rec) rec = r; }
-      if (rec?.blob) files.push(new File([rec.blob], `${g.name.replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 40)}.${(rec.blob.type || 'image/jpeg').split('/')[1].replace('jpeg', 'jpg')}`, { type: rec.blob.type || 'image/jpeg' }));
-    }
+    const files = await outfitFiles(gs);
     await copyText(prompt);
     if (files.length && navigator.canShare?.({ files })) {
       try { await navigator.share({ files, text: prompt, title: 'Ma tenue' }); return; } catch (err) { if (err?.name === 'AbortError') return; }
     }
-    openModal({ title: 'Voir la tenue portée', body: html`<p>La consigne est <strong>copiée</strong>. ${files.length ? `Ce navigateur ne peut pas partager les ${files.length} photo(s) directement :` : 'Aucune de ces pièces n\'a de photo :'} ouvrez ChatGPT, joignez les photos de vos pièces (depuis votre galerie ou le dressing), puis collez la consigne.</p>
+    openModal({ title: 'Voir la tenue portée', body: html`<p>La consigne est <strong>copiée</strong>. ${files.length ? html`Ajoutez maintenant les <strong>${files.length} photo(s)</strong> dans ChatGPT :` : 'Aucune de ces pièces n\'a de photo : ChatGPT se basera sur la description.'}</p>
+      ${files.length ? html`<ol class="small"><li>Touchez <strong>Copier les photos</strong>, puis collez dans ChatGPT (une seule image avec toutes vos pièces).</li><li>Revenez, touchez <strong>Copier la consigne</strong> et collez-la à la suite.</li></ol>
+      <div class="btn-row"><button class="btn btn-primary" data-ph="copy">📋 Copier les photos</button><button class="btn" data-ph="dl">⬇️ Télécharger les photos</button><button class="btn" data-ph="txt">${icon('copy')} Copier la consigne</button></div>` : ''}
       <pre class="small" style="white-space:pre-wrap;background:var(--surface-2);padding:10px;border-radius:8px">${prompt}</pre>
       <div class="btn-row"><a class="btn btn-primary" href="https://chatgpt.com/" target="_blank" rel="noopener">Ouvrir ChatGPT</a></div>
-      <p class="small muted">ChatGPT génère une image à partir de vos photos : le rendu est une illustration réaliste, pas une vraie photo de vous. Vos photos sont envoyées à ChatGPT seulement si vous les joignez.</p>` });
+      <p class="small muted">ChatGPT génère une image à partir de vos photos : le rendu est une illustration réaliste, pas une vraie photo de vous. Vos photos sont envoyées à ChatGPT seulement si vous les joignez.</p>`,
+      onMount: (m) => m.querySelectorAll('[data-ph]').forEach((x) => { x.onclick = () => (x.dataset.ph === 'copy' ? copyPhotos(files) : x.dataset.ph === 'dl' ? downloadPhotos(files) : copyText(prompt).then(() => toast('Consigne copiée : collez-la dans ChatGPT après les photos'))); }) });
   });
 }
 /** Légende sous le mannequin. */
