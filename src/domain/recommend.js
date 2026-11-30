@@ -25,6 +25,7 @@ const FRAGILE = /cachemire|mérinos|merinos|laine|soie|\blin\b|daim|suède|suede
 export function workwearIssue(g, role = roleOf(g), { light = false } = {}) {
   if (['accessory', 'belt'].includes(role)) return null;
   if (g.noWork) return 'exclue par vous des tenues de travail';
+  if (g.workOnly && role !== 'shoes') return null; // réservée par vous au travail : votre choix prime (prix, matière, type)
   // « Client + travail » : la veste s'enfile seulement pour le rendez-vous, elle ne travaille pas
   if (light && ['layer', 'outer'].includes(role)) return null;
   if (FRAGILE.test(`${g.material || ''} ${g.composition || ''}`)) return 'matière fragile pour le ménage (laine, lin, daim…)';
@@ -155,6 +156,7 @@ export function hardFilter(garments, { occasion, env, profileId, snoozed = null 
     if (occasion && ['top', 'bottom', 'shoes'].includes(role)) {
       if (f < occasion.formality[0] - (occasion.strict ? 0 : 1) || f > occasion.formality[1] + 1) { excluded.push([g, `formalité ${f}/5 incompatible avec « ${occasion.name} »`]); continue; }
     }
+    if (g.workOnly && occasion && !occasion.workwear) { excluded.push([g, 'réservée par vous au travail']); continue; }
     if (occasion?.workwear) { const why = workwearIssue(g, role, { light: occasion.workwear === 'light' }); if (why) { excluded.push([g, why]); continue; } }
     if (env.hot && ['top', 'bottom'].includes(role) && warmthOf(g) >= 4) { excluded.push([g, 'trop chaud pour la météo']); continue; }
     if (env.hot && role === 'outer') { excluded.push([g, 'manteau inutile par forte chaleur']); continue; }
@@ -355,6 +357,7 @@ export function recommend(input) {
         else { rank -= 4; bonus.push('−4 couche extérieure manquante'); }
       }
       if (!needsOuter(env) && env.mild && outer) { const fit = env.feel < 14 && warmthOf(outer) <= 4 ? 1.5 : -2; rank += fit; if (fit > 0) bonus.push('+1.5 couche légère pour la fraîcheur'); }
+      if (occasion.workwear) { const n = [top, bottom, layer, outer, sh].filter((g) => g?.workOnly).length; if (n) { rank += n * 1.2; bonus.push(`+${(n * 1.2).toFixed(1)} pièce${n > 1 ? 's' : ''} réservée${n > 1 ? 's' : ''} au travail`); } }
       // Veste ou manteau presque de la couleur du pantalon : effet « costume dépareillé » (sauf vrai costume, pièces reliées).
       { const hx = (g) => g.color?.hex || colorHex(g.color?.id);
         const clash = bottom && [layer, outer].filter(Boolean).find((j) => !(j.setId && j.setId === bottom.setId) && deltaE(hx(j), hx(bottom)) < 22);

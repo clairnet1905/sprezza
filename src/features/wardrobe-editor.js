@@ -145,7 +145,7 @@ export async function renderEditor(main, existing, preset = {}) {
       <div class="field" id="c2field" ${(g.pattern || 'Uni') === 'Uni' && !g.color2 ? raw('hidden') : ''}><label for="color2">Deuxième couleur du motif</label><select id="color2" name="color2">${options(GARMENT_COLORS.map((c) => [c.id, c.name]), g.color2?.id || '', { empty: 'Aucune' })}</select><p class="hint">Rayures, carreaux… Pas les boutons ni les coutures.</p></div>
       <div class="field"><label for="brand">Marque</label><input id="brand" name="brand" type="text" value="${g.brand || ''}"></div>
       <label class="check span-2"><input type="checkbox" id="isset" name="isset" ${g.setId ? raw('checked') : ''}> Fait partie d'un ensemble (costume : veste + pantalon assortis)</label>
-      <label class="check span-2"><input type="checkbox" id="noWork" name="noWork" ${g.noWork ? raw('checked') : ''}> 🚫 Jamais pour travailler (ménage, client + travail)</label>
+      <div class="field span-2"><label for="workUse">Pour le travail (ménage, client + travail)</label><select id="workUse" name="workUse">${options([['', 'Indifférent : l\'app décide'], ['only', '🧹 Uniquement pour travailler'], ['never', '🚫 Jamais pour travailler']], g.workOnly ? 'only' : g.noWork ? 'never' : '')}</select></div>
       <p class="hint span-2" id="sethint">${g.setId ? 'Pièce reliée à son ensemble.' : 'Chaque pièce a sa propre fiche, reliée à l\'autre : SPREZZA les propose ensemble pour les occasions habillées, et séparément le reste du temps.'}</p>
     </div></fieldset>
     <fieldset><legend>Matière, coupe et taille</legend><div class="form-grid">
@@ -293,7 +293,7 @@ export async function renderEditor(main, existing, preset = {}) {
         seasons: v.seasons || [], formality: v.formality, warmth: v.warmth, comfort: v.comfort, rainResistance: v.rainResistance, windResistance: v.windResistance,
         styles: v.styles || [], condition: v.condition, availability: v.availability, purchaseDate: v.purchaseDate || null, price: v.price,
         sourceUrl: v.sourceUrl || null, tags: v.tags ? v.tags.split(',').map((t) => t.trim()).filter((t) => t && t !== 'à compléter') : [], // fiche complétée notes: v.notes, favorite: !!v.favorite,
-        photoIds, photoKind: v.photoKind, ref: v.ref || null, origin: v.origin || null, setId, noWork: !!v.noWork, everyday: v.category === 'accessoire' ? !!v.everyday : undefined,
+        photoIds, photoKind: v.photoKind, ref: v.ref || null, origin: v.origin || null, setId, noWork: v.workUse === 'never', workOnly: v.workUse === 'only', everyday: v.category === 'accessoire' ? !!v.everyday : undefined,
       };
       const replacesId = !existing ? g.replacesId : null;
       delete rec.capsuleId; delete rec.wishId; delete rec.replacesId;

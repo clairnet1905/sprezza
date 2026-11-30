@@ -999,6 +999,17 @@ test('« Jamais pour travailler » : pièce exclue des tenues de ménage et clie
   ok(d.options.some((o) => o.pieces.top.noWork) || d.info.counts.top === 2, 'la pièce reste disponible en dehors du travail');
 });
 
+test('« Uniquement pour travailler » : pièce réservée aux tenues de travail, préférée là, jamais ailleurs', () => {
+  const wx = { temp: 15, feel: 15, tempMax: 16, tempMin: 12, pop: 0, wind: 5, code: 1 };
+  const W = [G('chemise', 'haut', 'sky', { material: 'Coton Oxford', workOnly: true }), G('polo-sport', 'haut', 'navy', { material: 'Coton' }), G('chino', 'bas', 'charcoal'), G('baskets', 'chaussures', 'black')];
+  const d = recommend({ garments: W, occasionId: 'daily', profileId: 'p', weather: wx });
+  ok(d.options.length && d.options.every((o) => !o.pieces.top.workOnly), 'proposée hors travail');
+  ok(d.info.excluded.some(([g, why]) => g.workOnly && /réservée/.test(why)));
+  const c = recommend({ garments: W, occasionId: 'client-work', profileId: 'p', weather: wx });
+  ok(c.options.some((o) => o.pieces.top.workOnly), 'pas proposée pour client + travail');
+  ok(!workwearIssue({ ...W[0], price: 200 }), 'votre choix prime sur le prix');
+});
+
 test('Trouver en ligne : demande ChatGPT, lecture des articles, classement par gamme', async () => {
   const { priceTiers } = await import('../src/domain/tiers.js');
   const { findPrompt, parseFinds, groupFinds, tierOfPrice, findHref } = await import('../src/domain/finds.js');

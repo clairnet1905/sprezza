@@ -199,7 +199,7 @@ export async function renderDetail(main, g) {
       </div>
       <div class="card"><h3>Fiche</h3><dl class="small" style="display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0">
         ${row('Couleur principale', g.color ? html`${swatch(g.color.hex)} ${g.color.name} <span class="mono muted">${g.color.hex}</span>` : null)}
-        ${g.noWork ? row('Travail', '🚫 Jamais pour travailler') : ''}
+        ${g.noWork || g.workOnly ? row('Travail', g.workOnly ? '🧹 Uniquement pour travailler' : '🚫 Jamais pour travailler') : ''}
         ${row('Deuxième couleur du motif', g.color2 && g.pattern !== 'Uni' ? html`${swatch(g.color2.hex)} ${g.color2.name}` : null)}
         ${row('Motif', g.pattern)}${row('Matière', g.material)}${row('Composition', g.composition)}${row('Coupe', FITS.find((f) => f[0] === g.fit)?.[1])}
         ${row('Taille', g.size)}${row('Marque', g.brand)}${row('Saisons', g.seasons?.length ? g.seasons.map((s) => SEASON_OPTS.find((x) => x[0] === s)?.[1]).join(', ') : 'Toutes')}
