@@ -1,6 +1,6 @@
 // SPREZZA — fonction serveur « shop-search » : recherche d'articles en vente (Google Shopping via SerpAPI).
 // La clé SERPAPI_KEY est un secret Supabase : elle ne quitte jamais le serveur et n'est jamais envoyée à l'app.
-// Réservée aux comptes connectés (rôle « authenticated »), limitée par compte et mise en cache 24 h.
+// Réservée aux comptes connectés (session vérifiée auprès de Supabase Auth), limitée par compte et mise en cache 24 h.
 // Déploiement : voir supabase/TROUVER-EN-LIGNE.md
 
 const ALLOWED_ORIGINS = ["https://clairnet1905.github.io", "http://localhost:8000", "http://localhost:8001", "http://127.0.0.1:8000"];
@@ -19,12 +19,16 @@ function cors(origin: string | null) {
 const json = (body: unknown, status: number, h: Record<string, string>) =>
   new Response(JSON.stringify(body), { status, headers: { ...h, "Content-Type": "application/json" } });
 
-// La passerelle Supabase a déjà vérifié la signature du jeton (verify_jwt) : on lit seulement son contenu.
-function claims(req: Request): { sub?: string; role?: string } {
-  try {
-    const t = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").split(".")[1];
-    return JSON.parse(atob(t.replace(/-/g, "+").replace(/_/g, "/")));
-  } catch { return {}; }
+// Vérifie la session auprès de Supabase Auth (fonctionne avec ou sans « Verify JWT », clés anciennes ou nouvelles).
+async function userId(req: Request): Promise<string | null> {
+  const auth = req.headers.get("authorization") ?? "";
+  if (!/^Bearer\s+\S+/.test(auth)) return null;
+  const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/auth/v1/user`, {
+    headers: { Authorization: auth, apikey: Deno.env.get("SUPABASE_ANON_KEY") ?? "" },
+  }).catch(() => null);
+  if (!r?.ok) return null;
+  const u = await r.json().catch(() => null);
+  return typeof u?.id === "string" ? u.id : null;
 }
 
 Deno.serve(async (req) => {
@@ -32,8 +36,8 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: h });
   if (req.method !== "POST") return json({ error: "POST uniquement" }, 405, h);
 
-  const c = claims(req);
-  if (c.role !== "authenticated" || !c.sub) return json({ error: "Connectez-vous dans SPREZZA pour utiliser la recherche" }, 401, h);
+  const uid = await userId(req);
+  if (!uid) return json({ error: "Connectez-vous dans SPREZZA pour utiliser la recherche" }, 401, h);
 
   const key = Deno.env.get("SERPAPI_KEY");
   if (!key) return json({ error: "Clé SERPAPI_KEY absente des secrets Supabase" }, 503, h);
@@ -46,10 +50,10 @@ Deno.serve(async (req) => {
   if (hit && Date.now() - hit.at < 24 * 3600e3) return json({ items: hit.items, cached: true }, 200, h);
 
   const day = new Date().toISOString().slice(0, 10);
-  const u = usage.get(c.sub);
+  const u = usage.get(uid);
   const n = u && u.day === day ? u.n : 0;
   if (n >= PER_USER_PER_DAY) return json({ error: "Limite quotidienne atteinte" }, 429, h);
-  usage.set(c.sub, { day, n: n + 1 });
+  usage.set(uid, { day, n: n + 1 });
 
   const url = new URL("https://serpapi.com/search.json");
   for (const [k, v] of Object.entries({ engine: "google_shopping", q, gl: "fr", hl: "fr", google_domain: "google.fr", num: "30", api_key: key })) url.searchParams.set(k, v);
