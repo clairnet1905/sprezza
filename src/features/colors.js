@@ -147,7 +147,7 @@ async function renderGenerator(box) {
 
 function renderWardrobeMatch(box, all, sel) {
   const avail = all.filter(isAvailable);
-  const match = (role, id) => avail.filter((g) => roleOf(g) === role && (g.color?.id === id || g.color2?.id === id));
+  const match = (role, id) => avail.filter((g) => roleOf(g) === role && (g.color?.id === id || (g.pattern && g.pattern !== 'Uni' && g.color2?.id === id)));
   const rows = [['top', 'Haut', sel.topId], ['bottom', 'Bas', sel.bottomId], ['layer', 'Veste', sel.jacket], ['shoes', 'Chaussures', sel.shoe]].filter(([, , id]) => id);
   const found = Object.fromEntries(rows.map(([r, , id]) => [r, match(r, id)]));
   const anyFound = Object.values(found).some((l) => l.length);

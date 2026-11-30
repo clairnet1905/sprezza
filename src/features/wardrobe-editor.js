@@ -141,8 +141,8 @@ export async function renderEditor(main, existing, preset = {}) {
       <div class="field"><label for="category">Catégorie *</label><select id="category" name="category">${options(CATEGORIES.map((c) => [c.id, c.name]), g.category)}</select></div>
       <div class="field"><label for="sub">Type *</label><select id="sub" name="sub">${options(subOpts(g.category), g.sub)}</select></div>
       <div class="field"><label for="color">Couleur principale *</label><div class="row" style="flex-wrap:nowrap"><select id="color" name="color">${options(colorOpts, g.color?.custom ? 'custom' : g.color?.id || 'navy')}</select><input type="color" id="colorhex" value="${g.color?.hex || '#22344E'}" aria-label="Couleur personnalisée"></div><p class="hint" id="colorhint">Couleur représentative, pas une mesure sous éclairage contrôlé.</p></div>
-      <div class="field"><label for="color2">Couleur secondaire</label><select id="color2" name="color2">${options(GARMENT_COLORS.map((c) => [c.id, c.name]), g.color2?.id || '', { empty: 'Aucune' })}</select></div>
       <div class="field"><label for="pattern">Motif</label><select id="pattern" name="pattern">${options(PATTERNS, g.pattern || 'Uni')}</select></div>
+      <div class="field" id="c2field" ${(g.pattern || 'Uni') === 'Uni' && !g.color2 ? raw('hidden') : ''}><label for="color2">Deuxième couleur du motif</label><select id="color2" name="color2">${options(GARMENT_COLORS.map((c) => [c.id, c.name]), g.color2?.id || '', { empty: 'Aucune' })}</select><p class="hint">Rayures, carreaux… Pas les boutons ni les coutures.</p></div>
       <div class="field"><label for="brand">Marque</label><input id="brand" name="brand" type="text" value="${g.brand || ''}"></div>
       <label class="check span-2"><input type="checkbox" id="isset" name="isset" ${g.setId ? raw('checked') : ''}> Fait partie d'un ensemble (costume : veste + pantalon assortis)</label>
       <p class="hint span-2" id="sethint">${g.setId ? 'Pièce reliée à son ensemble.' : 'Chaque pièce a sa propre fiche, reliée à l\'autre : SPREZZA les propose ensemble pour les occasions habillées, et séparément le reste du temps.'}</p>
@@ -358,6 +358,9 @@ function setupExtraPhotos(main, state) {
   };
   $('#plabel').onchange = async (e) => { const f = [...e.target.files]; e.target.value = ''; await add(f, 'label'); const x = state.extras[state.extras.length - 1]; if (x?.role === 'label') ocr(x, $('#extras').querySelector(`[data-ocr="${state.extras.length - 1}"]`)); };
   $('#pextra').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; add(f, 'back'); };
+  // Deuxième couleur : visible seulement pour un tissu à motif (rayures, carreaux…)
+  const syncC2 = () => { const uni = $('#pattern').value === 'Uni'; if (uni) $('#color2').value = ''; $('#c2field').hidden = uni; };
+  $('#pattern').addEventListener('change', syncC2);
   $('#isset').onchange = () => { $('#sethint').textContent = $('#isset').checked ? 'À l\'enregistrement, SPREZZA proposera de créer la pièce assortie (même couleur, matière, marque), reliée à celle-ci.' : 'Pièce indépendante.'; };
   void OCR_DOWNLOAD_MB;
 }
@@ -500,7 +503,7 @@ function setupWebIdentify(main, state, { subOpts, syncSub, syncColor }) {
     if (p.sub) rows.push(['sub', 'Type', `${CATEGORY_BY_ID[p.category].name} › ${SUB_INFO[p.sub].name}`, p.sub]);
     if (p.color) rows.push(['color', 'Couleur principale', COLOR_BY_ID[p.color].name, p.color]);
     else if (p.colorHex) rows.push(['colorcustom', 'Couleur principale', `${p.colorUnknown ? `${p.colorUnknown} ` : ''}${p.colorHex} (≈ ${COLOR_BY_ID[p.colorNearest]?.name || 'personnalisée'})`, p.colorHex]);
-    if (p.color2) rows.push(['color2', 'Couleur secondaire', COLOR_BY_ID[p.color2].name, p.color2]);
+    if (p.color2) rows.push(['color2', 'Deuxième couleur du motif', COLOR_BY_ID[p.color2].name, p.color2]);
     if (p.material) rows.push(['material', 'Matière', p.material, p.material]);
     if (p.composition) rows.push(['composition', 'Composition', p.composition, p.composition]);
     if (p.pattern) rows.push(['pattern', 'Motif', p.pattern, p.pattern]);
@@ -532,6 +535,7 @@ function setupWebIdentify(main, state, { subOpts, syncSub, syncColor }) {
       else if (f === 'formality' || f === 'warmth') { $(`#${f}`).value = val; $(`#${f}`).dispatchEvent(new Event('input')); }
       else { const el = $(`#${f}`); if (el) el.value = val; }
     }
+    syncC2(); if ($('#color2').value) $('#c2field').hidden = false;
     if (p.name && rows.some(([f]) => f === 'name')) state.autoName = p.name;
     setHTML(out, html`<div class="card-flat" style="margin-top:10px"><p class="small"><strong>${icon('check')} ${rows.length} champ(s) rempli(s)</strong>${url && !note ? ' depuis la page de l\'article' : ''} — vérifiez avant d'enregistrer.</p>
       <ul class="small" style="margin:6px 0 8px;padding-left:18px">${rows.map(([, l, v]) => html`<li>${l} : <strong>${v}</strong></li>`)}</ul>

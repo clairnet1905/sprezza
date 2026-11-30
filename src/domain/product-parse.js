@@ -2,7 +2,7 @@
 // Fonction pure et testée : rien n'est appliqué sans validation, chaque champ proposé reste à confirmer.
 import { SUB_INFO, CATEGORIES, MATERIALS, PATTERNS, FITS, STYLE_OPTS } from '../data/taxonomy.js';
 import { GARMENT_COLORS as ALL_COLORS } from '../data/colors.js';
-import { nearestColor } from './colors.js';
+import { nearestColor, deltaE } from './colors.js';
 
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
@@ -101,7 +101,7 @@ const COLOR_RULES = [
   ['rust', /rouille|\brust\b|cuivre|copper/],
   ['terracotta', /terracotta|terre cuite|brique|\bbrick\b/],
   ['mustard', /moutarde|mustard|\bocre\b|ochre|curry/],
-  ['silver', /\bargente?\b|\bsilver\b|acier|\bsteel\b|chrome/],
+  ['silver', /\bargente?\b|\bsilver\b|\bacier\b|\bsteel\b|chrome/],
   ['gold', /\bdoree?\b|golden|\bgold\b|laiton|brass/],
   ['sand', /\bsable\b|\bsand\b|\bstone\b|mastic/],
   ['khaki', /\bkaki\b|\bkhaki\b/],
@@ -299,9 +299,9 @@ export function assistantPrompt() {
     nom: 'nom court et descriptif, ex. Blazer en laine anthracite',
     marque: 'seulement si lisible ou certaine, sinon inconnue',
     type: 'un seul choix exact parmi la liste des types',
-    couleur: 'un seul choix exact parmi la liste des couleurs',
+    couleur: 'couleur dominante du tissu (pas les boutons, coutures ni doublure) : un seul choix exact parmi la liste des couleurs',
     couleur_hex: 'code hexadécimal approché de la couleur réelle, ex. #2F4A3A',
-    couleur_secondaire: 'même liste, ou aucune',
+    couleur_motif: 'seulement si le tissu a un motif (rayures, carreaux…) : sa deuxième couleur, parmi la même liste ; sinon aucune',
     motif: `parmi : ${PATTERNS.join(', ')}`,
     matiere: `parmi : ${MATERIALS.join(', ')}`,
     composition: 'uniquement si une étiquette est lisible, ex. 80 % laine, 20 % polyamide, sinon inconnue',
@@ -343,7 +343,7 @@ const JSON_KEYS = {
   type: 'type', sous_type: 'type', soustype: 'type', piece: 'type', sub: 'type', garment: 'type', garment_type: 'type', item_type: 'type', subcategory: 'type', sub_category: 'type', sous_categorie: 'type', souscategorie: 'type', subtype: 'type', sub_type: 'type', product_type: 'type',
   categorie: 'categorie', category: 'categorie', famille: 'categorie', modele: 'modele', model: 'modele',
   couleur: 'couleur', color: 'couleur', colour: 'couleur', couleur_principale: 'couleur', main_color: 'couleur', primary_color: 'couleur', primary_colour: 'couleur',
-  couleur_secondaire: 'couleur secondaire', color2: 'couleur secondaire', secondary_color: 'couleur secondaire',
+  couleur_secondaire: 'couleur secondaire', couleur_motif: 'couleur secondaire', color2: 'couleur secondaire', secondary_color: 'couleur secondaire', pattern_color: 'couleur secondaire',
   hex: 'hex', couleur_hex: 'hex', color_hex: 'hex', code_couleur: 'hex', hex_color: 'hex',
   motif: 'motif', pattern: 'motif', matiere: 'matiere', material: 'matiere', fabric: 'matiere', tissu: 'matiere', composition: 'composition',
   coupe: 'coupe', fit: 'coupe', saisons: 'saisons', saison: 'saisons', seasons: 'saisons', season: 'saisons', formalite: 'formalite', formality: 'formalite', formality_level: 'formalite', niveau_formalite: 'formalite',
@@ -404,15 +404,21 @@ export function parseStructured(text) {
   else if (catHint) { out.category = catHint; out.sub = CATEGORIES.find((c) => c.id === catHint).subs[0][0]; out.subGuessed = true; }
   const color = (v) => { const n = norm(v); return ALL_COLORS.find((c) => norm(c.name) === n)?.id || COLOR_RULES.find(([, re]) => re.test(n))?.[0] || null; };
   const hex = String(map.hex || '').match(/#?[0-9a-f]{6}\b/i)?.[0];
-  // Nom exact de la palette > code hexadécimal (couleur réelle) > nom approché (« bleu glacier » → bleu).
+  // Nom exact > nom approché confirmé par le code hex (« bleu marine », « gris chiné ») > code hex (nuance réelle).
   if (known(map.couleur) || hex) {
     const exact = known(map.couleur) && ALL_COLORS.find((c) => norm(c.name) === norm(map.couleur))?.id;
-    if (exact) out.color = exact;
+    const approx = !exact && known(map.couleur) ? color(map.couleur) : null;
+    const hexOk = (id) => !hex || deltaE(`#${hex.replace('#', '')}`, ALL_COLORS.find((c) => c.id === id).hex) < 22;
+    // Nom approché retenu si le code hex le confirme (« bleu marine » #2C3E50 → Marine) ; sinon la nuance réelle (« bleu glacier »).
+    const sameWord = (id) => norm(ALL_COLORS.find((c) => c.id === id).name).split(/[^a-z]+/).some((w) => w.length >= 4 && norm(map.couleur).split(/[^a-z]+/).includes(w));
+    const named = exact || (approx && hexOk(approx) && (!hex || sameWord(approx)) ? approx : null);
+    if (named) out.color = named;
     else if (hex) { out.colorHex = `#${hex.replace('#', '').toUpperCase()}`; out.colorNearest = nearestColor(out.colorHex, ALL_COLORS)?.id; if (known(map.couleur)) out.colorUnknown = map.couleur.slice(0, 40); }
-    else { const c = color(map.couleur); if (c) out.color = c; else out.colorUnknown = map.couleur.slice(0, 40); }
+    else out.colorUnknown = map.couleur.slice(0, 40);
   }
-  if (map['couleur secondaire'] !== undefined) { const c = known(map['couleur secondaire']) ? color(map['couleur secondaire']) : null; if (c && c !== out.color) out.color2 = c; else out.noColor2 = true; }
   if (known(map.motif)) out.pattern = PATTERNS.find((x) => norm(x) === norm(map.motif)) || firstMatch(PATTERN_RULES, norm(map.motif)) || (/uni/.test(norm(map.motif)) ? 'Uni' : undefined);
+  // Deuxième couleur : seulement pour un tissu à motif (rayures, carreaux…). Boutons, coutures ou doublure ne comptent pas.
+  if (map['couleur secondaire'] !== undefined) { const c = known(map['couleur secondaire']) && out.pattern && out.pattern !== 'Uni' ? color(map['couleur secondaire']) : null; if (c && c !== out.color) out.color2 = c; else out.noColor2 = true; }
   if (known(map.matiere)) out.material = MATERIALS.find((x) => norm(x) === norm(map.matiere)) || firstMatch(MATERIAL_RULES, norm(map.matiere)) || undefined;
   if (map.composition !== undefined) { const c = known(map.composition) ? parseComposition(map.composition) : null; if (c) out.composition = c.text; else out.noComposition = true; }
   if (known(map.coupe)) out.fit = FITS.find(([, n]) => norm(n) === norm(map.coupe))?.[0] || firstMatch(FIT_RULES, norm(map.coupe)) || undefined;

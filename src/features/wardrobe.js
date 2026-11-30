@@ -103,7 +103,7 @@ async function renderList(main) {
   const vmap = versatility(all);
   const apply = () => {
     const q = filters.q.toLowerCase();
-    let list = all.filter((g) => (!filters.cat || g.category === filters.cat) && (!filters.color || g.color?.id === filters.color || g.color2?.id === filters.color)
+    let list = all.filter((g) => (!filters.cat || g.category === filters.cat) && (!filters.color || g.color?.id === filters.color || (g.pattern && g.pattern !== 'Uni' && g.color2?.id === filters.color))
       && (!filters.material || g.material === filters.material) && (!filters.season || !g.seasons?.length || g.seasons.includes(filters.season))
       && (!filters.availableOnly || isAvailable(g)) && (!filters.fav || g.favorite)
       && (!q || [g.name, g.brand, g.material, g.composition, g.notes, ...(g.tags || []), g.color?.name, SUB_INFO[g.sub]?.name].join(' ').toLowerCase().includes(q)));
@@ -199,7 +199,7 @@ export async function renderDetail(main, g) {
       </div>
       <div class="card"><h3>Fiche</h3><dl class="small" style="display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0">
         ${row('Couleur principale', g.color ? html`${swatch(g.color.hex)} ${g.color.name} <span class="mono muted">${g.color.hex}</span>` : null)}
-        ${row('Couleur secondaire', g.color2 ? html`${swatch(g.color2.hex)} ${g.color2.name}` : null)}
+        ${row('Deuxième couleur du motif', g.color2 && g.pattern !== 'Uni' ? html`${swatch(g.color2.hex)} ${g.color2.name}` : null)}
         ${row('Motif', g.pattern)}${row('Matière', g.material)}${row('Composition', g.composition)}${row('Coupe', FITS.find((f) => f[0] === g.fit)?.[1])}
         ${row('Taille', g.size)}${row('Marque', g.brand)}${row('Saisons', g.seasons?.length ? g.seasons.map((s) => SEASON_OPTS.find((x) => x[0] === s)?.[1]).join(', ') : 'Toutes')}
         ${row('Formalité', g.formality ? `${g.formality}/5` : null)}${row('Chaleur', g.warmth ? `${g.warmth}/5` : null)}${row('Confort', g.comfort ? `${g.comfort}/5` : null)}

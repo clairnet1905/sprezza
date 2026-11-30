@@ -496,7 +496,8 @@ test('Couleurs du dressing : palette étendue, JSON, code hexadécimal, couleur 
 test('JSON réel (jean NEXT) : catégorie « Bas » ≠ chaussures, sous-catégorie, clés camelCase, composition en objet, notes', () => {
   const a = parseProduct("{\"name\": \"Jean bleu délavé NEXT Straight Fit\", \"brand\": \"NEXT\", \"model\": \"Blue Mid Tint Straight Fit Vintage Wash Denim Jeans\", \"reference\": \"AD0-970\", \"category\": \"Bas\", \"subcategory\": \"Jean\", \"size\": \"W30 / L29 (30S)\", \"fit\": \"Straight Fit\", \"primaryColor\": \"Bleu denim moyen délavé\", \"secondaryColor\": null, \"colorHex\": \"#486B83\", \"colorTone\": \"Froid\", \"pattern\": \"Uni avec délavage vintage\", \"material\": \"Denim stretch\", \"composition\": {\"cotton\": 99, \"elastane\": 1}, \"collection\": null, \"seasons\": [\"Printemps\", \"Été\", \"Automne\", \"Hiver\"], \"styles\": [\"Casual Chic\", \"Smart Casual\", \"Mediterranean Chic\", \"Élégance italienne décontractée\", \"Minimalisme\", \"Contemporary Classic\"], \"occasions\": [\"Quotidien\"], \"formalityLevel\": 2, \"originalPrice\": null, \"currentPrice\": null, \"currency\": \"EUR\", \"productUrl\": \"https://www.nextdirect.com/fr/en/style/st924502/ad0970\", \"imageUrls\": [], \"matchingColors\": [\"Écru\"], \"styleScore\": 82, \"identificationConfidence\": 99, \"identificationStatus\": \"verified\", \"sources\": [\"https://www.nextdirect.com/fr/en/style/st924502/ad0970\"], \"notes\": \"Référence complète sur étiquette AD0-970-138. Fabriqué au Pakistan. Tour de taille 76 cm et entrejambe 74 cm. Modèle et composition confirmés. Anciennes fiches commerciales redirigeant vers le catalogue. Code HEX estimé.\"}");
   eq(a.category, 'bas'); eq(a.sub, 'jean'); eq(a.name, 'Jean bleu délavé NEXT Straight Fit'); eq(a.brand, 'NEXT'); eq(a.ref, 'AD0-970'); eq(a.size, 'W30 / L29 (30S)');
-  eq(a.fit, 'regular'); eq(a.color, undefined); eq(a.colorHex, '#486B83'); eq(a.pattern, 'Uni'); eq(a.material, 'Denim'); eq(a.composition, '99 % coton, 1 % élasthanne');
+  eq(a.fit, 'regular'); eq(a.color, 'mid-blue'); // « bleu délavé » #486B83 : le nom (bleu) et la nuance concordent
+   eq(a.pattern, 'Uni'); eq(a.material, 'Denim'); eq(a.composition, '99 % coton, 1 % élasthanne');
   eq(a.seasons.length, 0); eq(a.formality, 2); eq(a.confidence, 'elevee'); eq(a.sourceUrl, 'https://www.nextdirect.com/fr/en/style/st924502/ad0970');
   eq(a.origin, 'Pakistan'); eq(a.measures.waist, 76); eq(a.measures.inseam, 74); ok(a.styles.includes('casual-chic') && a.styles.includes('italian') && a.styles.includes('scandi'), a.styles.join());
   ok(/Pakistan/.test(a.notes));
@@ -948,6 +949,17 @@ test('3 gammes : prix, qualité, boutiques par gamme et gamme conseillée', asyn
   ok(shoes.tiers[2].secondHand.some((s) => s.name === 'Vinted') && shoes.tiers.every((t) => t.shops.every((s) => s.url.startsWith('https://'))));
   eq(priceTiers({ sub: 'tee-shirt' }).worth, 'entry'); eq(priceTiers({ sub: 'pull' }).worth, 'mid');
   ok(/acrylique/.test(priceTiers({ sub: 'pull' }).tiers[0].quality));
+});
+
+test('JSON : le nom de la couleur prime sur le code hex ; deuxième couleur seulement pour un motif', () => {
+  const mk = (o) => parseStructured('```json\n' + JSON.stringify({ nom: 'Surchemise', type: 'Surchemise', matiere: 'Laine', ...o }) + '\n```');
+  eq(mk({ couleur: 'Bleu marine', couleur_hex: '#2C3E50' }).color, 'navy');
+  eq(mk({ couleur: 'Gris chiné', couleur_hex: '#9A9A9A' }).color, 'mid-gray');
+  eq(mk({ couleur: 'Vert olive', couleur_hex: '#556B2F' }).color, 'olive');
+  ok(!mk({ couleur: 'Marine', couleur_secondaire: 'Blanc', motif: 'Uni' }).color2, 'boutons blancs ≠ deuxième couleur');
+  ok(!mk({ couleur: 'Marine', couleur_secondaire: 'Blanc' }).color2, 'motif inconnu : rien');
+  eq(mk({ couleur: 'Marine', couleur_motif: 'Blanc', motif: 'Rayures' }).color2, 'white');
+  ok(mk({ couleur: 'Turquoise fluo', couleur_hex: '#00E5D0' }).colorHex === '#00E5D0', 'couleur inconnue : code hex gardé');
 });
 
 test('Trouver en ligne : demande ChatGPT, lecture des articles, classement par gamme', async () => {
