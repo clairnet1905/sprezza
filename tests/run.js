@@ -981,6 +981,15 @@ test('Veste et pantalon presque de la même couleur évités (sauf vrai costume)
   ok(!(r2.options[0].bonus || []).some((b) => /dépareillé/.test(b)), 'un vrai costume n\'est pas pénalisé');
 });
 
+test('Surchemise épaisse (chaleur 4) : portée seule en blouson par le frais, jamais sous un manteau sauf grand froid', () => {
+  const mk = (warmth) => [G('chemise', 'haut', 'white'), G('pull', 'haut', 'navy'), G('chino', 'bas', 'beige'), G('jean', 'bas', 'mid-blue'), G('surchemise', 'veste', 'olive', { material: 'Laine', warmth }), G('manteau', 'manteau', 'navy', { material: 'Laine' }), G('chelsea', 'chaussures', 'chocolate')];
+  const at = (w, t) => recommend({ garments: mk(w), occasionId: 'daily', profileId: 'p', weather: { temp: t, feel: t, tempMax: t + 2, tempMin: t - 2, pop: 0, wind: 5, code: 1 }, now: Date.parse('2026-12-01T08:00:00Z') }).options;
+  ok(at(4, 8).some((o) => o.pieces.layer?.sub === 'surchemise' && !o.pieces.outer), 'épaisse : seule par 8 °C');
+  ok(!at(3, 8).some((o) => o.pieces.layer && !o.pieces.outer && o.rank > at(3, 8)[0].rank - 0.01) || at(3, 8)[0].pieces.outer, 'fine : manteau par 8 °C');
+  ok(!at(4, 8).some((o) => o.pieces.layer?.sub === 'surchemise' && o.pieces.outer), 'épaisse sous un manteau par 8 °C');
+  ok(at(4, 1).every((o) => o.pieces.outer), 'grand froid : manteau obligatoire');
+});
+
 test('Trouver en ligne : demande ChatGPT, lecture des articles, classement par gamme', async () => {
   const { priceTiers } = await import('../src/domain/tiers.js');
   const { findPrompt, parseFinds, groupFinds, tierOfPrice, findHref } = await import('../src/domain/finds.js');

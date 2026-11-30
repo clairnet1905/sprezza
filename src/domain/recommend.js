@@ -312,7 +312,10 @@ export function recommend(input) {
     const tops = cand('top'); const bottoms = cand('bottom'); const shoes = cand('shoes');
     const layersAll = cand('layer', 3);
     const layerOpts = forcedNone.has('layer') ? [null] : forced.layer ? [forced.layer] : needsLayer(occasion) ? layersAll.filter((g) => garmentFormality(g) >= 4) : [null, ...layersAll];
-    const outerOpts = forcedNone.has('outer') ? [null] : forced.outer ? [forced.outer] : needsOuter(env) && pools.outer.length ? cand('outer', 2) : env.mild && pools.outer.length ? [null, ...cand('outer', 2)] : [null];
+    // Une veste épaisse (surchemise lourde, blouson : chaleur 4–5) peut servir de couche extérieure tant qu'il ne fait pas très froid ni ne pleut.
+    const thickLayer = (g) => g && !['blazer', 'veste-costume'].includes(g.sub) && warmthOf(g) >= 4;
+    const canSkipOuter = !env.veryCold && !env.rain && layerOpts.some(thickLayer);
+    const outerOpts = forcedNone.has('outer') ? [null] : forced.outer ? [forced.outer] : needsOuter(env) && pools.outer.length ? (canSkipOuter ? [null, ...cand('outer', 2)] : cand('outer', 2)) : env.mild && pools.outer.length ? [null, ...cand('outer', 2)] : [null];
     const scored = [];
     for (const top of tops) for (const bottom of bottoms) for (const sh of shoes) for (const layer of (layerOpts.length ? layerOpts : [null])) for (const outer of outerOpts) {
       if (layer && top && layer.id === top.id) continue;
@@ -346,7 +349,10 @@ export function recommend(input) {
         const ms = [top, layer, bottom].filter(Boolean).reduce((a, g) => a + materialStyleFit(g, mode), 0);
         if (ms) { rank += ms; bonus.push(`+${Math.round(ms * 10) / 10} matières typiques du style`); } }
       if (prefs.carnation) { const ff = faceFit(pieces, prefs.carnation); if (ff.delta) { rank += ff.delta; bonus.push(`${ff.delta > 0 ? '+' : '−'}${Math.abs(ff.delta)} couleurs et contraste selon votre carnation`); } }
-      if (needsOuter(env) && !outer) { rank -= 4; bonus.push('−4 couche extérieure manquante'); }
+      if (needsOuter(env) && !outer) {
+        if (thickLayer(layer) && !env.veryCold && !env.rain) { const w = 1.2 + (warmthOf(layer) - 3) * 1.2; rank += w; bonus.push(`+${w.toFixed(1)} ${(SUB_INFO[layer.sub]?.name || 'veste').toLowerCase()} épaisse portée en blouson : pas besoin de manteau`); }
+        else { rank -= 4; bonus.push('−4 couche extérieure manquante'); }
+      }
       if (!needsOuter(env) && env.mild && outer) { const fit = env.feel < 14 && warmthOf(outer) <= 4 ? 1.5 : -2; rank += fit; if (fit > 0) bonus.push('+1.5 couche légère pour la fraîcheur'); }
       // Veste ou manteau presque de la couleur du pantalon : effet « costume dépareillé » (sauf vrai costume, pièces reliées).
       { const hx = (g) => g.color?.hex || colorHex(g.color?.id);
@@ -357,7 +363,8 @@ export function recommend(input) {
       if (layer && outer && !forced.layer && !forced.outer) {
         const tailored = ['blazer', 'veste-costume'].includes(layer.sub);
         const feel = env.feel ?? 12;
-        if (feel >= 10 && !tailored) { const w = feel >= 13 ? 4 : 2.5; rank -= w; bonus.push(`−${w} ${SUB_INFO[layer.sub]?.name.toLowerCase() || 'veste'} sous un manteau : trop chaud par ${Math.round(feel)} °C, l'un ou l'autre suffit`); }
+        if (thickLayer(layer) && !env.veryCold) { rank -= 4; bonus.push(`−4 ${(SUB_INFO[layer.sub]?.name || 'veste').toLowerCase()} épaisse sous un manteau : trop volumineux, elle suffit seule ou avec un pull`); }
+        else if (feel >= 10 && !tailored) { const w = feel >= 13 ? 4 : 2.5; rank -= w; bonus.push(`−${w} ${SUB_INFO[layer.sub]?.name.toLowerCase() || 'veste'} sous un manteau : trop chaud par ${Math.round(feel)} °C, l'un ou l'autre suffit`); }
         else if (feel >= 14 && tailored) { rank -= 1.5; bonus.push('−1.5 veste et manteau : un peu chaud par ce temps'); }
       }
       if (outer && !env.cold && !forced.outer && warmthOf(outer) >= 5 && (env.feel ?? 12) >= 13) { rank -= 2.5; bonus.push(`−2.5 ${SUB_INFO[outer.sub]?.name.toLowerCase() || 'manteau'} très chaud pour ${Math.round(env.feel)} °C`); }
