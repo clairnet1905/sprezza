@@ -7,6 +7,7 @@ import { paletteNote, colorHex, hexToRgb } from './colors.js';
 import { SUB_INFO } from '../data/taxonomy.js';
 import { CAPSULE } from '../data/capsule.js';
 import { OCCASION_BY_ID } from '../data/occasions.js';
+import { pieceSeason, seasonTwin, oppositeSeasons } from './materials.js';
 
 export const AUDIT_OCCASIONS = ['daily', 'work-cleaning', 'office', 'client', 'restaurant', 'walk', 'elegant-dinner', 'city', 'date'];
 const WEAR_ROLES = ['top', 'bottom', 'layer', 'outer', 'shoes'];
@@ -56,6 +57,8 @@ export function wardrobeGaps(garments) {
     const warmPartners = warmTops.filter((t) => goodPair(t, b));
     if (warmTops.length && partners.length >= 2 && !warmPartners.length) add(`cold-${b.id}`, 'low', `Aucun haut chaud qui va avec ${lower(b.name)}`, 'En hiver ce bas ne pourra se porter qu\'avec une chemise sous le manteau.', { role: 'top', forBottom: b.id, warm: true });
   }
+  // Pièce appréciée qui n'existe que dans une matière de saison : la même en matière de l'autre saison
+  for (const t of seasonTwinGaps(gs)) add(`twin-${t.g.id}`, 'low', t.text, t.why, { role: roleOf(t.g), subs: [t.twin.sub], colors: [t.g.color?.id].filter(Boolean), material: t.twin.material, find: { sub: t.twin.sub, name: `${SUB_INFO[t.twin.sub]?.name || t.g.name} ${t.twin.material}`, color: t.g.color?.id || '', material: t.twin.material } });
   const order = { high: 0, mid: 1, low: 2 };
   return gaps.sort((a, b) => order[a.level] - order[b.level]);
 }
@@ -213,7 +216,7 @@ export function duplicates(garments) {
   const groups = []; const used = new Set();
   for (const g of gs) {
     if (used.has(g.id)) continue;
-    const same = gs.filter((x) => !used.has(x.id) && x.sub === g.sub && (x.color.id === g.color.id || hexDist(x.color.id, g.color.id) < 34));
+    const same = gs.filter((x) => !used.has(x.id) && x.sub === g.sub && (x.color.id === g.color.id || hexDist(x.color.id, g.color.id) < 34) && !oppositeSeasons(x, g)); // lin + flanelle : une paire de saisons, pas un doublon
     if (same.length < 2) continue;
     same.forEach((x) => used.add(x.id));
     const rot = ROTATION_OK.includes(g.sub);
@@ -243,4 +246,29 @@ export function orphanFixes(garments) {
     }
     return { g, fix: best, gain };
   }).sort((a, b) => b.gain - a.gain);
+}
+
+/**
+ * Pièces qui vont avec beaucoup de tenues (ou souvent portées) mais n'existent que dans une matière d'été ou d'hiver :
+ * même type et même couleur dans la matière de l'autre saison, pour garder ces tenues toute l'année.
+ * @returns {Array<{g, twin, text, why}>}
+ */
+export function seasonTwinGaps(garments, { max = 3 } = {}) {
+  const gs = garments.filter((g) => ['top', 'bottom', 'layer'].includes(roleOf(g)) && g.color?.id);
+  const v = versatility(gs.concat(garments.filter((g) => roleOf(g) === 'shoes')));
+  const out = [];
+  for (const g of gs) {
+    const twin = seasonTwin(g); if (!twin) continue;
+    const loved = (v[g.id] || 0) >= 3 || (g.wearCount || 0) >= 5 || g.favorite;
+    if (!loved) continue;
+    const hasTwin = gs.some((x) => x.id !== g.id && [g.sub, twin.sub].includes(x.sub) && (x.color.id === g.color.id || hexDist(x.color.id, g.color.id) < 34)
+      && [twin.season, 'all'].includes(pieceSeason(x) || 'all'));
+    if (hasTwin) continue;
+    const season = pieceSeason(g) === 'summer' ? 'été' : 'hiver';
+    const other = twin.season === 'winter' ? 'l\'hiver' : 'l\'été';
+    out.push({ g, twin, score: (v[g.id] || 0) + (g.wearCount || 0) * 0.5 + (g.favorite ? 3 : 0),
+      text: `${g.name} : seulement en matière d'${season}`,
+      why: `Cette pièce va avec ${v[g.id] || 'plusieurs'} tenue${(v[g.id] || 0) > 1 ? 's' : ''}. La même en ${twin.material} (même couleur) garderait ces tenues pour ${other}.` });
+  }
+  return out.sort((a, b) => b.score - a.score).slice(0, max);
 }

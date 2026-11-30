@@ -12,7 +12,7 @@ import { looksFor, explainOutfit } from './explain.js';
 import { identifyStyle } from './style-id.js';
 import { howToWear } from './how-to-wear.js';
 import { faceFit } from './carnation.js';
-import { materialClimate, materialWeatherFit, materialStyleFit } from './materials.js';
+import { materialClimate, materialWeatherFit, materialStyleFit, materialCompromise } from './materials.js';
 
 const TOP_K = 6;
 const BELT_BOTTOMS = ['pantalon', 'pantalon-costume', 'chino', 'jean', 'flanelle', 'bermuda'];
@@ -144,6 +144,7 @@ export function buildEnv({ weather, season, date = new Date(), prefs = {} }) {
 export function hardFilter(garments, { occasion, env, profileId, snoozed = null }) {
   const excluded = [];
   const pools = { top: [], bottom: [], layer: [], outer: [], shoes: [], belt: [], accessory: [] };
+  const soft = { top: [], bottom: [], layer: [] }; // écartées seulement pour la saison : reprises si le dressing manque de choix
   for (const g of garments) {
     if (profileId && g.profileId && g.profileId !== profileId) continue;
     const role = roleOf(g);
@@ -151,17 +152,26 @@ export function hardFilter(garments, { occasion, env, profileId, snoozed = null 
     if (!isAvailable(g)) { excluded.push([g, 'indisponible (à laver, retouche ou indisponible)']); continue; }
     if (g.replace && !g.replace.done && g.replace.reasons?.includes('worn') && occasion && occasion.formality[0] >= 3 && !occasion.workwear) { excluded.push([g, 'usée (à remplacer) : gardée pour le quotidien et le travail']); continue; }
     if (snoozed?.[g.id] && snoozed[g.id] >= (env.today || '')) { excluded.push([g, 'mise de côté (« je n\'aime pas »)']); continue; }
-    if (!inSeason(g, env.season) && !(env.cold && warmthOf(g) >= 3) && !(env.hot && warmthOf(g) <= 2)) { excluded.push([g, 'hors saison']); continue; }
+    if (!inSeason(g, env.season) && !(env.cold && warmthOf(g) >= 3) && !(env.hot && warmthOf(g) <= 2)) { excluded.push([g, 'hors saison']); soft[role]?.push(g); continue; }
     const f = garmentFormality(g);
     if (occasion && ['top', 'bottom', 'shoes'].includes(role)) {
       if (f < occasion.formality[0] - (occasion.strict ? 0 : 1) || f > occasion.formality[1] + 1) { excluded.push([g, `formalité ${f}/5 incompatible avec « ${occasion.name} »`]); continue; }
     }
     if (g.workOnly && occasion && !occasion.workwear) { excluded.push([g, 'réservée par vous au travail']); continue; }
     if (occasion?.workwear) { const why = workwearIssue(g, role, { light: occasion.workwear === 'light' }); if (why) { excluded.push([g, why]); continue; } }
-    if (env.hot && ['top', 'bottom'].includes(role) && warmthOf(g) >= 4) { excluded.push([g, 'trop chaud pour la météo']); continue; }
+    if (env.hot && ['top', 'bottom'].includes(role) && warmthOf(g) >= 4) { excluded.push([g, 'trop chaud pour la météo']); soft[role].push(g); continue; }
     if (env.hot && role === 'outer') { excluded.push([g, 'manteau inutile par forte chaleur']); continue; }
     if (!env.hot && env.feel < 16 && ['short', 'bermuda', 'sandales', 'espadrilles'].includes(g.sub)) { excluded.push([g, 'trop léger pour la température']); continue; }
     pools[role].push(g);
+  }
+  // Peu de choix : une pièce dont seule la matière ou la saison ne convient pas reste proposable (le style compte),
+  // avec une pénalité et une explication, plutôt que de répéter toujours la même pièce ou de ne rien proposer.
+  for (const role of ['top', 'bottom', 'layer']) {
+    if (pools[role].length >= 2 || !soft[role].length) continue;
+    for (const g of soft[role].slice(0, 2 - pools[role].length)) {
+      pools[role].push(g); (env.softKept ||= new Set()).add(g.id);
+      const i = excluded.findIndex(([x]) => x.id === g.id); if (i >= 0) excluded.splice(i, 1);
+    }
   }
   // Pluie : exclure daim/espadrilles/sandales s'il existe une alternative.
   if (env.rain) {
@@ -185,6 +195,7 @@ function unaryScore(g, role, mode, { occasion, env, prefs, now, proposed }) {
   if (env.hot) s -= (warmthOf(g) - 1) * 0.4;
   if (env.rain && (role === 'outer' || role === 'shoes')) s += (g.rainResistance ?? 0) * 0.6;
   if (g.favorite) s += 0.3;
+  if (env.softKept?.has(g.id)) s -= 1.5; // reprise faute de choix : matière ou saison peu adaptée
   if (g.availability === 'worn') s -= 0.2;
   if (env.cold && role === 'top' && warmthOf(g) <= 2 && !['chemise'].includes(g.sub)) s -= 1; // polo/tee-shirt seul par temps froid
   if (env.cold && role === 'bottom' && warmthOf(g) <= 1) s -= 1.5;
@@ -413,8 +424,10 @@ function decorate(pick, { occasion, env, pools, list, ctxBase }) {
   const ex = explainOutfit(p, { occasion, env, mode: pick.mode, fitOf: (g) => occasionFit(g, occasion), seed });
   reasons.push(...ex.reasons);
   reasons.push(`Couleurs — ${lowerFirst(h.name)} : ${[...new Set(colorIds)].map(colorName).join(', ')}. ${h.text}`);
-  const matNotes = [...new Set([p.top, p.layer, p.bottom, p.outer].filter(Boolean).map((g) => materialWeatherFit(g, env).note).filter(Boolean))];
+  const matNotes = [...new Set([p.top, p.layer, p.bottom, p.outer].filter(Boolean).map((g) => materialWeatherFit(g, env)).filter((f) => f.delta > 0 && f.note).map((f) => f.note))];
   if (matNotes.length) reasons.push(`Matières : ${lowerFirst(matNotes.join(' ; '))}.`);
+  // Matière peu adaptée : la pièce reste (bon style, dressing limité) mais l'app le dit et propose de compenser.
+  const compromises = [['top', p.top], ['layer', p.layer], ['bottom', p.bottom], ['outer', p.outer]].filter(([, g]) => g).map(([r, g]) => materialCompromise(g, env, r)).filter(Boolean);
   const ff = ctxBase.prefs?.carnation ? faceFit(p, ctxBase.prefs.carnation) : null;
   if (ff?.notes.length) reasons.push(`Votre carnation : ${lowerFirst(ff.notes.join(' ; '))}.`);
   const of = outfitFormality(p);
@@ -422,6 +435,7 @@ function decorate(pick, { occasion, env, pools, list, ctxBase }) {
   if (env.rain && p.shoes && (p.shoes.rainResistance ?? 1) < 2) warnings.push('Pluie prévue : vos chaussures disponibles résistent peu à l\'eau. Privilégier une paire en cuir lisse avec semelle adaptée.');
   if (env.rain && p.outer && (p.outer.rainResistance ?? 0) < 2) warnings.push('Couche extérieure peu déperlante : prévoir un parapluie.');
   if (env.cold && !p.outer) warnings.push('Froid : aucune couche extérieure disponible dans le dressing.');
+  warnings.push(...compromises);
   if (occasion.strict) warnings.push('Dress code : les codes explicites de l\'événement priment sur cette proposition.');
   reasons.push(...accessoryNotes(p, occasion, pick.mode));
   if (pick.duplicate) warnings.push('Combinaison proche d\'une autre proposition : le dressing compatible est limité.');

@@ -58,7 +58,7 @@ export async function renderBilan(main) {
     : html`<div class="card"><p class="muted">Aucun achat ne changerait vraiment votre dressing : il est déjà bien construit.</p></div>`}
 
     <h2>Ce qui manque vraiment</h2>
-    ${a.gaps.length ? html`<div class="card"><ul class="clean">${a.gaps.map((g) => html`<li style="padding:8px 0;border-bottom:1px solid var(--line)"><div class="row" style="gap:8px"><span class="tag ${LEVEL[g.level][1]}">${LEVEL[g.level][0]}</span><strong>${g.text}</strong></div><div class="small muted" style="margin-top:3px">${g.why}</div></li>`)}</ul></div>`
+    ${a.gaps.length ? html`<div class="card"><ul class="clean">${a.gaps.map((g) => html`<li style="padding:8px 0;border-bottom:1px solid var(--line)"><div class="row" style="gap:8px"><span class="tag ${LEVEL[g.level][1]}">${LEVEL[g.level][0]}</span><strong>${g.text}</strong></div><div class="small muted" style="margin-top:3px">${g.why}</div>${g.fix?.find ? html`<div class="btn-row" style="margin-top:6px"><a class="btn btn-sm btn-primary" href="${findHref(g.fix.find)}">🛍️ Trouver en ligne</a></div>` : ''}</li>`)}</ul></div>`
     : html`<div class="card"><p>${icon('check')} Aucun manque important : toutes les bases sont là.</p></div>`}
 
     <h2>Tenue de travail (ménage)</h2>

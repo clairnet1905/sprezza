@@ -1054,6 +1054,40 @@ test('Météo à l\'heure du rendez-vous : ressenti et pluie de l\'heure', async
   ok(weatherAtHour(w, '18:00').rain); eq(weatherAtHour(w, null), w);
 });
 
+test('Matière peu adaptée : la pièce reste proposée (bon style), avec explication et compensation', async () => {
+  const W = [G('chemise-lin', 'haut', 'white', { material: 'Lin' }), G('chino', 'bas', 'navy', { material: 'Coton' }), G('derbies', 'chaussures', 'chocolate'), G('manteau', 'manteau', 'charcoal', { material: 'Laine' })];
+  const r = recommend({ garments: W, occasionId: 'daily', profileId: 'p', weather: { temp: 6, feel: 6, tempMax: 8, tempMin: 3, pop: 0, wind: 5, code: 1 }, now: Date.parse('2026-12-01T08:00:00Z') });
+  ok(r.options.length && r.options[0].pieces.top.sub === 'chemise-lin', 'chemise en lin écartée alors que c\'est le seul haut');
+  const w = r.options[0].warnings.find((x) => /couleur et le style vont bien/.test(x));
+  ok(w && /léger pour 6 °C/.test(w) && /pull ou une veste chaude/.test(w) && /flanelle/.test(w), w || 'pas d\'explication');
+  // Forte chaleur : un pantalon chaud n'est plus éliminé s'il n'y a pas d'autre bas
+  const H = [G('tee-shirt', 'haut', 'white', { material: 'Coton' }), G('flanelle', 'bas', 'charcoal', { material: 'Flanelle de laine' }), G('baskets', 'chaussures', 'white')];
+  const h = recommend({ garments: H, occasionId: 'daily', profileId: 'p', weather: { temp: 31, feel: 31, tempMax: 33, tempMin: 22, pop: 0, wind: 5, code: 1 }, now: Date.parse('2026-07-01T08:00:00Z') });
+  ok(h.options.length && h.options[0].pieces.bottom.sub === 'flanelle', 'aucune tenue avec le seul pantalon');
+  ok(h.options[0].warnings.some((x) => /chaud pour 31 °C/.test(x) && /faute d'autre choix/.test(x)), 'compromis non expliqué');
+  // Avec un autre bas léger, le pantalon chaud reste écarté
+  const h2 = recommend({ garments: [...H, G('chino', 'bas', 'beige', { material: 'Coton' }), G('bermuda', 'bas', 'navy')], occasionId: 'daily', profileId: 'p', weather: { temp: 31, feel: 31, tempMax: 33, tempMin: 22, pop: 0, wind: 5, code: 1 }, now: Date.parse('2026-07-01T08:00:00Z') });
+  ok(!h2.options.some((o) => o.pieces.bottom.sub === 'flanelle'), 'pantalon chaud proposé alors qu\'il y a mieux');
+});
+
+test('Bilan : lin + flanelle de même couleur ne sont pas des doublons ; pièce appréciée sans version de l\'autre saison', async () => {
+  const { duplicates, seasonTwinGaps } = await import('../src/domain/audit.js');
+  const { seasonTwin } = await import('../src/domain/materials.js');
+  const linen = G('chino', 'bas', 'beige', { material: 'Lin', favorite: true, name: 'Chino beige lin' });
+  const cord = G('chino', 'bas', 'beige', { material: 'Velours côtelé', name: 'Chino beige velours' });
+  const cotton = G('chino', 'bas', 'beige', { material: 'Coton', name: 'Chino beige coton' });
+  eq(duplicates([linen, cord]).length, 0);
+  eq(duplicates([cotton, { ...cotton, id: 'dup2' }]).length, 1);
+  eq(seasonTwin(linen).material, 'velours côtelé'); eq(seasonTwin(cord).material, 'coton léger'); eq(seasonTwin(cotton), null);
+  const base = [G('chemise', 'haut', 'white'), G('pull', 'haut', 'navy'), G('derbies', 'chaussures', 'chocolate')];
+  const gaps = seasonTwinGaps([...base, linen]);
+  ok(gaps.length === 1 && gaps[0].g.id === linen.id && /velours côtelé/.test(gaps[0].why), JSON.stringify(gaps.map((x) => x.text)));
+  eq(seasonTwinGaps([...base, linen, cord]).length, 0);
+  eq(seasonTwinGaps([...base, linen, cotton]).length, 0, 'un chino coton quatre saisons suffit');
+  const wg = wardrobeGaps([...base, linen]).find((x) => x.id === `twin-${linen.id}`);
+  ok(wg && wg.fix.find.material === 'velours côtelé' && wg.fix.find.color === 'beige');
+});
+
 // ---------------- Exécution
 const out = document.getElementById('out'); let pass = 0; const fails = [];
 for (const t of tests) {

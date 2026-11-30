@@ -76,3 +76,51 @@ export function materialBuyTiming(material, date = new Date()) {
   if (m.season === 'winter' && mo >= 4 && mo <= 7) return `${m.label[0].toUpperCase()}${m.label.slice(1)} : une matière d'hiver. Achat à garder pour l'automne, ou en soldes d'été`;
   return null;
 }
+
+/** Saison d'une pièce d'après sa matière (ou son type quand le type dit la matière). */
+export function pieceSeason(g) {
+  const m = materialClimate(g);
+  if (m && m.season !== 'all') return m.season;
+  if (g?.sub === 'chemise-lin') return 'summer';
+  if (g?.sub === 'flanelle') return 'winter';
+  return m ? 'all' : null;
+}
+
+/** Matière conseillée pour la « jumelle » d'une pièce dans l'autre saison (même type, même couleur). */
+const TWIN_MATERIAL = {
+  winter: { chino: 'velours côtelé', pantalon: 'flanelle', 'pantalon-costume': 'flanelle', jean: 'denim épais', chemise: 'flanelle', 'chemise-lin': 'flanelle', polo: 'maille de mérinos',
+    pull: 'laine d\'agneau', 'col-roule': 'mérinos', cardigan: 'laine d\'agneau', 'cardigan-epais': 'laine épaisse', blazer: 'tweed', 'veste-costume': 'flanelle', surchemise: 'laine' },
+  summer: { chino: 'coton léger', pantalon: 'lin', 'pantalon-costume': 'laine froide', flanelle: 'laine froide', jean: 'denim léger', chemise: 'lin', polo: 'coton piqué',
+    pull: 'coton', 'col-roule': 'coton fin', cardigan: 'coton', 'cardigan-epais': 'coton', blazer: 'lin', 'veste-costume': 'laine froide', surchemise: 'lin' },
+};
+/**
+ * La même pièce dans la matière de l'autre saison.
+ * @returns {{season:'summer'|'winter', material:string, sub:string}|null}
+ */
+export function seasonTwin(g) {
+  const s = pieceSeason(g); if (s !== 'summer' && s !== 'winter') return null;
+  const other = s === 'summer' ? 'winter' : 'summer';
+  const sub = g.sub === 'chemise-lin' && other === 'winter' ? 'chemise' : g.sub === 'flanelle' && other === 'summer' ? 'pantalon' : g.sub;
+  const material = TWIN_MATERIAL[other][g.sub]; if (!material) return null;
+  return { season: other, material, sub };
+}
+
+/** Deux pièces de saisons opposées (lin / flanelle) : complémentaires, pas des doublons. */
+export const oppositeSeasons = (a, b) => { const x = pieceSeason(a); const y = pieceSeason(b); return (x === 'summer' && y === 'winter') || (x === 'winter' && y === 'summer'); };
+
+/**
+ * Pièce portée malgré une matière peu adaptée : le style reste bon, on explique et on compense au lieu d'écarter.
+ * @returns {string|null}
+ */
+export function materialCompromise(g, env = {}, role = 'top') {
+  const fit = materialWeatherFit(g, env); const kept = !!env.softKept?.has(g?.id);
+  if (fit.delta > -2 && !kept) return null;
+  const s = pieceSeason(g); const feel = Math.round(env.feel ?? 15);
+  const tooWarm = fit.delta < 0 ? s === 'winter' : feel >= 18;
+  const mc = materialClimate(g);
+  const what = mc && mc.season !== 'all' ? `le tissu en ${mc.label}` : 'le tissu';
+  const tip = tooWarm ? 'Gardez le reste léger (tee-shirt ou chemise fine) et pas de couche en plus.'
+    : role === 'bottom' ? 'Le haut chaud et le manteau compensent ; évitez de rester longtemps dehors.' : 'Ajoutez un pull ou une veste chaude par-dessus.';
+  const twin = seasonTwin(g);
+  return `${g.name} : la couleur et le style vont bien, mais ${what} est ${tooWarm ? 'chaud' : 'léger'} pour ${feel} °C${kept ? ' (gardée faute d\'autre choix)' : ''}. ${tip}${twin ? ` À terme, la même pièce en ${twin.material} irait mieux en ${twin.season === 'winter' ? 'hiver' : 'été'}.` : ''}`;
+}
