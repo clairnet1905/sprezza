@@ -12,6 +12,32 @@ const num = (v) => {
 const httpsUrl = (u) => { try { const x = new URL(String(u || '').trim()); return x.protocol === 'https:' || x.protocol === 'http:' ? x.href : ''; } catch { return ''; } };
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
+/** Fiche d'offre Google Shopping (lien renvoyé par la recherche automatique) : la boutique s'ouvre depuis cette fiche. */
+export const isOffer = (u) => /google\.[a-z.]+\/(search\?.*(ibp=oshop|prds=)|shopping\/product)/.test(String(u || ''));
+
+const N = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const NOT_CLOTHES = /\b(cabinet|drawer|knob|handle|hardware|bearings?|poignee|meuble|tiroir|bouton de porte|coque|housse|tapis|jouet|poupee|chien|chat)\b/;
+const OTHER_GENDER = { homme: /\b(femme|women|woman|womens|fille|dame)\b/, femme: /\b(homme|men|mens|garcon)\b/, enfant: /\b(adulte)\b/ };
+/**
+ * Écarte les résultats hors sujet d'une recherche automatique : autre genre, objets qui ne sont pas des vêtements,
+ * titres sans rapport avec la pièce (au moins un mot du type de pièce, ou un synonyme courant).
+ */
+export function relevantFinds(items, { kind = '', gender = 'homme', synonyms = [] } = {}) {
+  const words = [...N(kind).split(/[^a-z]+/), ...synonyms.map(N)].filter((w) => w.length >= 3);
+  return items.filter((it) => {
+    const t = N(it.title);
+    if (NOT_CLOTHES.test(t) || OTHER_GENDER[gender]?.test(t)) return false;
+    return !words.length || words.some((w) => t.includes(w));
+  });
+}
+/** Synonymes utiles pour reconnaître une pièce dans un titre de boutique. */
+export const KIND_SYNONYMS = {
+  pull: ['pullover', 'maille', 'sweater', 'jumper', 'tricot'], 'col-roule': ['col roule', 'roll', 'turtleneck', 'pull'], cardigan: ['gilet'], 'cardigan-epais': ['gilet', 'cardigan'],
+  'tee-shirt': ['t-shirt', 'tshirt', 'tee'], chemise: ['shirt', 'oxford'], 'chemise-lin': ['chemise', 'shirt'], pantalon: ['trousers', 'chino'], chino: ['pantalon'], jean: ['denim', 'jeans'],
+  blazer: ['veste', 'jacket'], 'veste-costume': ['veste', 'blazer'], manteau: ['coat', 'pardessus'], caban: ['peacoat', 'manteau'], doudoune: ['puffer', 'down'], baskets: ['sneakers', 'tennis'],
+  mocassins: ['loafers', 'mocassin'], derbies: ['derby', 'chaussures'], richelieus: ['richelieu', 'oxford'], chelsea: ['boots', 'bottines'], bottines: ['boots', 'chelsea'], surchemise: ['overshirt', 'chemise'],
+};
+
 /** Gamme d'un prix d'après les fourchettes [entrée, milieu, haut] de priceTiers. */
 export function tierOfPrice(price, tiers) {
   if (!price || !tiers?.length) return null;
@@ -68,7 +94,7 @@ export function parseFinds(text) {
       color: String(pick(o, 'couleur', 'color')).slice(0, 40),
       used,
     };
-  }).filter((x) => x.title && x.url && !/google\.[a-z.]+\/search|\/search\?|\/recherche\?/.test(x.url) && !seen.has(x.url) && seen.add(x.url));
+  }).filter((x) => x.title && x.url && (isOffer(x.url) || !/google\.[a-z.]+\/search|\/search\?|\/recherche\?/.test(x.url)) && !seen.has(x.url) && seen.add(x.url));
 }
 
 /** Range les articles par gamme (l'occasion à part) et les trie par prix. */

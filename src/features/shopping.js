@@ -440,7 +440,7 @@ const FIND_TABS = [['all', 'Tout'], ['entry', 'Entrée'], ['mid', 'Milieu'], ['h
 async function renderFind(box, query) {
   const { priceTiers } = await import('../domain/tiers.js');
   const { parseProduct } = await import('../domain/product-parse.js');
-  const { findPrompt, parseFinds, groupFinds } = await import('../domain/finds.js');
+  const { findPrompt, parseFinds, groupFinds, relevantFinds, KIND_SYNONYMS, isOffer } = await import('../domain/finds.js');
   const { describeCarnation } = await import('../domain/carnation.js');
   const { shopSearchStatus, searchOnline } = await import('../services/shop-search.js');
   const name = query?.get('name') || ''; const material = query?.get('material') || '';
@@ -473,7 +473,7 @@ async function renderFind(box, query) {
     if (auto) {
       $('#fauto').onclick = async () => {
         $('#fauto').disabled = true; msg('Recherche en cours…');
-        try { const items = parseFinds(JSON.stringify(await searchOnline(searchQ))); save(items); msg(items.length ? `${items.length} articles trouvés` : 'Aucun article trouvé'); }
+        try { const items = relevantFinds(parseFinds(JSON.stringify(await searchOnline(searchQ))), { kind: SUB_INFO[sub]?.name || t.name, gender, synonyms: KIND_SYNONYMS[sub] || [] }).slice(0, 16); save(items); msg(items.length ? `${items.length} articles trouvés` : 'Aucun article trouvé'); }
         catch (e) { st.status = e.code === 'missing' ? 'missing' : 'error'; st.err = e.message; source(); return; }
         finally { const b = $('#fauto'); if (b) b.disabled = false; }
       };
@@ -510,7 +510,7 @@ async function renderFind(box, query) {
           <strong class="find-title">${it.title}</strong>
           <span class="small muted">${it.shop}${it.material ? ` · ${it.material}` : ''}</span>
           <strong>${it.price ? fmtEUR(it.price) : 'Prix à voir'}</strong></div>
-        <div class="btn-row find-actions"><a class="btn btn-sm btn-primary" href="#/shopping/check?q=${encodeURIComponent(it.url)}">Vérifier</a><a class="btn btn-sm" href="${safeUrl(it.url)}" target="_blank" rel="noopener noreferrer">Voir</a></div>
+        <div class="btn-row find-actions"><a class="btn btn-sm btn-primary" href="#/shopping/check?q=${encodeURIComponent(isOffer(it.url) ? [it.title, it.shop, it.price ? `${String(it.price).replace('.', ',')} €` : ''].filter(Boolean).join(' ') : it.url)}">Vérifier</a><a class="btn btn-sm" href="${safeUrl(it.url)}" target="_blank" rel="noopener noreferrer">Voir</a></div>
       </article>`)}</div>` : html`<p class="small muted">Aucun article dans cette gamme.</p>`}
       <p class="small muted" style="margin-top:10px">Prix et stocks relevés au moment de la recherche : à confirmer sur la boutique.</p></section>`);
     $('#fres').querySelectorAll('[data-ft]').forEach((b) => { b.onclick = () => { st.tab = b.dataset.ft; results(); }; });
