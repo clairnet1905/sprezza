@@ -963,6 +963,8 @@ test('Trouver en ligne : demande ChatGPT, lecture des articles, classement par g
   const g = groupFinds(items, t.tiers); eq(g.entry.length, 1); eq(g.mid.length, 1); eq(g.used.length, 1);
   eq(parseFinds(p).length, 0, 'la demande elle-même ne donne aucun article');
   ok(findHref({ sub: 'pull', color: 'navy' }).startsWith('#/shopping/find?sub=pull'));
+  ok(/entre 10 et 40 €/.test(findPrompt({ name: 'Pull', tiers: t.tiers, range: { min: 10, max: 40 } })) && !/Répartis/.test(findPrompt({ name: 'Pull', tiers: t.tiers, range: { min: 10, max: 40 } })));
+  ok(/inférieur à 60 €/.test(findPrompt({ name: 'Pull', range: { min: 0, max: 60 } })));
   const { relevantFinds, KIND_SYNONYMS, isOffer } = await import('../src/domain/finds.js');
   const offer = 'https://www.google.fr/search?ibp=oshop&q=pull&prds=catalogid:1,productid:2';
   ok(isOffer(offer) && parseFinds(JSON.stringify([{ title: 'Pull laine homme', source: 'Boggi', url: offer }])).length === 1, 'fiche Google Shopping gardée');

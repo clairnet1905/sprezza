@@ -49,12 +49,13 @@ export function tierOfPrice(price, tiers) {
 }
 
 /** Demande à coller dans ChatGPT (avec recherche web). */
-export function findPrompt({ name, color = '', material = '', gender = 'homme', size = '', tiers = [], carnation = '' }) {
+export function findPrompt({ name, color = '', material = '', gender = 'homme', size = '', tiers = [], range = null, carnation = '' }) {
   const ranges = tiers.map((t) => `${t.label.toLowerCase()} ${t.price[0]}–${t.price[1]} €`).join(', ');
   return [
     `Cherche sur Internet, dans des boutiques en ligne qui livrent en France, 8 articles réellement en vente : ${[name, color, material && `en ${material}`].filter(Boolean).join(' ')}, pour ${gender}.`,
     size ? `Taille habituelle : ${size} (privilégie les articles disponibles dans cette taille).` : '',
-    ranges ? `Répartis-les entre les gammes : ${ranges}, plus 1 ou 2 d'occasion (Vinted, Vestiaire Collective) si pertinent.` : '',
+    range && (range.min || range.max) ? `Uniquement des articles dont le prix actuel est ${range.min && range.max ? `entre ${range.min} et ${range.max} €` : range.max ? `inférieur à ${range.max} €` : `supérieur à ${range.min} €`} (neuf ou d'occasion).`
+      : ranges ? `Répartis-les entre les gammes : ${ranges}, plus 1 ou 2 d'occasion (Vinted, Vestiaire Collective) si pertinent.` : '',
     carnation ? `Pour info, la personne a : ${carnation}.` : '',
     'Pour chaque article, donne le lien direct de la page produit (pas une page de recherche), le prix actuel et la composition si elle est indiquée.',
     'Réponds UNIQUEMENT avec un bloc de code JSON valide, sans texte avant ou après :',

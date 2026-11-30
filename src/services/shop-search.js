@@ -12,9 +12,9 @@ export async function shopSearchStatus() {
 }
 
 /** @returns {Promise<Array<{title, shop, price, url, image, used}>>} */
-export async function searchOnline(query) {
+export async function searchOnline(query, { min = 0, max = 0 } = {}) {
   try {
-    const d = await store.sync.http('/functions/v1/shop-search', { method: 'POST', body: { q: query }, timeout: 25000 });
+    const d = await store.sync.http('/functions/v1/shop-search', { method: 'POST', body: { q: query, min, max }, timeout: 25000 });
     await store.repo.kvSet('shopsearch:missing', 0);
     return Array.isArray(d?.items) ? d.items : [];
   } catch (e) {

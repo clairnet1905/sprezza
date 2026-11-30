@@ -42,11 +42,18 @@ Deno.serve(async (req) => {
   const key = Deno.env.get("SERPAPI_KEY");
   if (!key) return json({ error: "Clé SERPAPI_KEY absente des secrets Supabase" }, 503, h);
 
-  let q = "";
-  try { q = String((await req.json())?.q ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 120); } catch { /* corps invalide */ }
+  let q = ""; let min = 0; let max = 0;
+  try {
+    const b = await req.json();
+    q = String(b?.q ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 120);
+    min = Math.max(0, Math.min(100000, Math.round(Number(b?.min) || 0)));
+    max = Math.max(0, Math.min(100000, Math.round(Number(b?.max) || 0)));
+  } catch { /* corps invalide */ }
   if (q.length < 3) return json({ error: "Requête trop courte" }, 400, h);
+  if (max && max < min) [min, max] = [max, min];
+  const ck = `${q.toLowerCase()}|${min}|${max}`;
 
-  const hit = cache.get(q.toLowerCase());
+  const hit = cache.get(ck);
   if (hit && Date.now() - hit.at < 24 * 3600e3) return json({ items: hit.items, cached: true }, 200, h);
 
   const day = new Date().toISOString().slice(0, 10);
@@ -56,22 +63,26 @@ Deno.serve(async (req) => {
   usage.set(uid, { day, n: n + 1 });
 
   const url = new URL("https://serpapi.com/search.json");
-  for (const [k, v] of Object.entries({ engine: "google_shopping", q, gl: "fr", hl: "fr", google_domain: "google.fr", num: "30", api_key: key })) url.searchParams.set(k, v);
+  const params: Record<string, string> = { engine: "google_shopping", q, gl: "fr", hl: "fr", google_domain: "google.fr", num: "40", api_key: key };
+  if (min) params.min_price = String(min);
+  if (max) params.max_price = String(max);
+  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
   const r = await fetch(url, { signal: AbortSignal.timeout(20000) }).catch(() => null);
   if (!r) return json({ error: "Service de recherche injoignable" }, 502, h);
   if (r.status === 429) return json({ error: "Quota du service de recherche épuisé ce mois-ci" }, 429, h);
   if (!r.ok) return json({ error: `Service de recherche : erreur ${r.status}` }, 502, h);
   const d = await r.json();
 
-  const items = (d.shopping_results ?? []).slice(0, 30).map((x: Record<string, unknown>) => ({
+  const items = (d.shopping_results ?? []).slice(0, 40).map((x: Record<string, unknown>) => ({
     title: String(x.title ?? "").slice(0, 140),
     shop: String(x.source ?? "").slice(0, 60),
     price: typeof x.extracted_price === "number" ? x.extracted_price : null,
     url: String(x.link ?? x.product_link ?? ""),
     image: String(x.thumbnail ?? ""),
     used: /occasion|reconditionn|vinted|vestiaire/i.test(`${x.second_hand_condition ?? ""} ${x.source ?? ""}`),
-  })).filter((x: { title: string; url: string }) => x.title && x.url.startsWith("http"));
+  })).filter((x: { title: string; url: string; price: number | null }) => x.title && x.url.startsWith("http")
+    && (x.price === null || ((!min || x.price >= min) && (!max || x.price <= max))));
 
-  cache.set(q.toLowerCase(), { at: Date.now(), items });
+  cache.set(ck, { at: Date.now(), items });
   return json({ items }, 200, h);
 });

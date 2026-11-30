@@ -244,7 +244,7 @@ function renderDirectory(box) {
   setHTML(box, html`<p class="small muted">${RETAILERS_NOTE}</p>
     <div class="row" style="margin-bottom:12px"><input type="search" id="dq" placeholder="Filtrer…" style="max-width:260px" aria-label="Filtrer les boutiques">
       <select id="dcat" style="width:auto" aria-label="Catégorie">${options(Object.entries(CAT_NAMES), '', { empty: 'Toutes catégories' })}</select>
-      <select id="dtier" style="width:auto" aria-label="Gamme">${options(Object.entries(TIER_NAMES), '', { empty: 'Toutes gammes' })}</select></div>
+      <p class="small" style="margin:8px 0 10px"><strong>${list.length} articles entre ${st.range.min || 0} et ${st.range.max ? `${st.range.max} €` : '…'}</strong>, du moins cher au plus cher.</p>
     <div class="table-wrap"><table><thead><tr><th>Site</th><th>Gamme / raison d'explorer</th><th>Catégories</th><th></th></tr></thead><tbody id="dbody"></tbody></table></div>`);
   const draw = () => setHTML(box.querySelector('#dbody'), RETAILERS.filter((r) => (!st.cat || r.cats.includes(st.cat)) && (!st.tier || r.tier === +st.tier) && (!st.q || `${r.name} ${r.why}`.toLowerCase().includes(st.q.toLowerCase())))
     .map((r) => html`<tr><td><strong>${r.name}</strong><br><span class="small muted">${hostOf(r.url)}</span></td><td class="small">${TIER_NAMES[r.tier]} — ${r.why}</td><td class="small">${r.cats.map((c) => CAT_NAMES[c]).join(', ')}</td><td><a class="btn btn-sm" href="${safeUrl(r.url)}" target="_blank" rel="noopener noreferrer">${icon('external')} Ouvrir</a></td></tr>`));
@@ -436,7 +436,6 @@ async function renderTiers(box, query) {
 }
 
 // ---------------------------------------------------------------- Trouver en ligne
-const FIND_TABS = [['all', 'Tout'], ['entry', 'Entrée'], ['mid', 'Milieu'], ['high', 'Haut'], ['used', 'Occasion']];
 async function renderFind(box, query) {
   const { priceTiers } = await import('../domain/tiers.js');
   const { parseProduct } = await import('../domain/product-parse.js');
@@ -452,28 +451,56 @@ async function renderFind(box, query) {
   const gender = genderOf();
   const t = priceTiers({ sub, name, color, material }, { gender });
   const searchQ = [t.query, material && material.split(/[,(]/)[0].trim().toLowerCase(), gender].filter(Boolean).join(' ');
-  const memKey = `finds:${sub}:${color}:${material}`;
-  const st = { items: (await store.repo.kvGet(memKey, null))?.items || [], tab: 'all', status: await shopSearchStatus() };
   const worthLabel = { entry: 'Entrée', mid: 'Milieu', high: 'Haut' }[t.worth];
+  // Fourchette de prix : une des 3 gammes (conseillée par défaut) ou « Mon budget » (min–max libres)
+  const rangeKey = `findrange:${sub}`;
+  const tierRange = (id) => { const x = t.tiers.find((y) => y.id === id); return x ? { id, min: x.price[0], max: x.price[1] } : null; };
+  const st = { tab: 'all', status: await shopSearchStatus(), range: (await store.repo.kvGet(rangeKey, null)) || tierRange(t.worth) };
+  const memOf = () => `finds:${sub}:${color}:${material}:${st.range.min || 0}-${st.range.max || 0}`;
+  st.items = (await store.repo.kvGet(memOf(), null))?.items || [];
+  const inRange = (it) => it.price == null || ((!st.range.min || it.price >= st.range.min) && (!st.range.max || it.price <= st.range.max));
   setHTML(box, html`<section class="card card-accent"><div class="row" style="gap:10px;align-items:center">${color ? swatch(colorHex(color)) : ''}<div><div class="eyebrow">Trouver en ligne</div><h2 style="margin:0">${t.name}${color ? ` ${COLOR_BY_ID[color].name.toLowerCase()}` : ''}</h2>${material ? html`<p class="small muted" style="margin:2px 0 0">Matière conseillée : ${material}</p>` : ''}</div></div>
     <div id="fsrc" style="margin-top:12px"></div></section>
     <div id="fres" style="margin-top:12px"></div>`);
   const $ = (q) => box.querySelector(q);
-  const save = (items) => { st.items = items; store.repo.kvSet(memKey, { items, at: Date.now() }); results(); };
+  const save = (items) => { st.items = items; store.repo.kvSet(memOf(), { items, at: Date.now() }); results(); };
+  const setRange = async (r) => {
+    st.range = r; await store.repo.kvSet(rangeKey, r);
+    st.items = (await store.repo.kvGet(memOf(), null))?.items || [];
+    source(); results();
+    if (st.status === 'ready' && !st.items.length) $('#fauto')?.click();
+  };
+  const picker = () => html`<div style="margin:0 0 12px"><div class="small" style="margin-bottom:6px"><strong>Fourchette de prix</strong></div>
+    <div class="chips chips-scroll" role="group" aria-label="Fourchette de prix">${t.tiers.map((x) => html`<button class="chip" data-rg="${x.id}" aria-pressed="${st.range.id === x.id}">${x.label.replace(' de gamme', '')} ${x.price[0]}–${x.price[1]} €${x.id === t.worth ? ' ★' : ''}</button>`)}<button class="chip" data-rg="custom" aria-pressed="${st.range.id === 'custom'}">Mon budget${st.range.id === 'custom' ? ` ${st.range.min || 0}–${st.range.max ? `${st.range.max} €` : '…'}` : ''}</button></div>
+    <div class="row" id="fcustom" style="gap:6px;margin-top:8px;align-items:center;flex-wrap:wrap" ${st.range.id === 'custom' ? '' : raw('hidden')}><label for="fmin" class="small">De</label><input id="fmin" type="number" inputmode="numeric" min="0" step="1" placeholder="10" value="${st.range.id === 'custom' && st.range.min ? st.range.min : ''}" style="width:90px"><label for="fmax" class="small">à</label><input id="fmax" type="number" inputmode="numeric" min="0" step="1" placeholder="80" value="${st.range.id === 'custom' && st.range.max ? st.range.max : ''}" style="width:90px"><span class="small">€</span><button class="btn btn-sm btn-primary" id="fok">Chercher dans ce budget</button></div>
+    <p class="small muted" style="margin:6px 0 0">★ gamme conseillée pour cette pièce.</p></div>`;
+  const bindPicker = () => {
+    $('#fsrc').querySelectorAll('[data-rg]').forEach((b) => { b.onclick = () => {
+      if (b.dataset.rg === 'custom') { $('#fcustom').hidden = false; $('#fmin').focus(); return; }
+      setRange(tierRange(b.dataset.rg));
+    }; });
+    $('#fok').onclick = () => {
+      let min = Math.max(0, Math.round(Number($('#fmin').value) || 0)); let max = Math.max(0, Math.round(Number($('#fmax').value) || 0));
+      if (!min && !max) { toast('Indiquez au moins un prix minimum ou maximum'); return; }
+      if (max && max < min) [min, max] = [max, min];
+      setRange({ id: 'custom', min, max });
+    };
+  };
 
   const source = () => {
     const auto = st.status === 'ready';
-    setHTML($('#fsrc'), auto
+    setHTML($('#fsrc'), html`${picker()}${auto
       ? html`<button class="btn btn-primary" id="fauto">${icon('search')} Chercher les articles</button> <span class="small muted" id="fmsg"></span>`
       : html`<p class="small" style="margin:0 0 8px">ChatGPT cherche les articles pour vous, l'app les affiche et les vérifie :</p>
         <div class="btn-row"><button class="btn btn-primary" id="fcopy">1. Copier la demande et ouvrir ChatGPT</button><button class="btn" id="fpaste">2. 📋 Coller sa réponse</button></div>
         <details style="margin-top:8px"><summary class="small">Coller à la main</summary><textarea id="fta" rows="4" placeholder="Collez ici la réponse de ChatGPT (bloc JSON)"></textarea><button class="btn btn-sm" id="fread" style="margin-top:6px">Afficher les articles</button></details>
-        <p class="small muted" style="margin:8px 0 0" id="fmsg">${st.status === 'error' ? `Recherche automatique indisponible (${st.err}) : passez par ChatGPT.` : st.status === 'missing' ? 'Recherche automatique : pas encore installée (voir le guide).' : st.status === 'signed-out' ? 'Recherche automatique : connectez-vous (Réglages › Synchronisation) une fois qu\'elle est installée.' : ''}</p>`);
+        <p class="small muted" style="margin:8px 0 0" id="fmsg">${st.status === 'error' ? `Recherche automatique indisponible (${st.err}) : passez par ChatGPT.` : st.status === 'missing' ? 'Recherche automatique : pas encore installée (voir le guide).' : st.status === 'signed-out' ? 'Recherche automatique : connectez-vous (Réglages › Synchronisation) une fois qu\'elle est installée.' : ''}</p>`}`);
+    bindPicker();
     const msg = (m) => { const el = $('#fmsg'); if (el) el.textContent = m; };
     if (auto) {
       $('#fauto').onclick = async () => {
         $('#fauto').disabled = true; msg('Recherche en cours…');
-        try { const items = relevantFinds(parseFinds(JSON.stringify(await searchOnline(searchQ))), { kind: SUB_INFO[sub]?.name || t.name, gender, synonyms: KIND_SYNONYMS[sub] || [] }).slice(0, 16); save(items); msg(items.length ? `${items.length} articles trouvés` : 'Aucun article trouvé'); }
+        try { const items = relevantFinds(parseFinds(JSON.stringify(await searchOnline(searchQ, { min: st.range.min, max: st.range.max }))), { kind: SUB_INFO[sub]?.name || t.name, gender, synonyms: KIND_SYNONYMS[sub] || [] }).filter(inRange).slice(0, 16); save(items); msg(items.length ? `${items.length} articles trouvés` : 'Aucun article trouvé'); }
         catch (e) { st.status = e.code === 'missing' ? 'missing' : 'error'; st.err = e.message; source(); return; }
         finally { const b = $('#fauto'); if (b) b.disabled = false; }
       };
@@ -481,12 +508,13 @@ async function renderFind(box, query) {
       return;
     }
     const read = (text) => {
-      const items = parseFinds(text);
+      const all = parseFinds(text); const items = all.filter(inRange);
+      if (all.length && !items.length) { msg('Aucun article de la réponse dans cette fourchette de prix.'); return; }
       if (!items.length) { msg(/Cherche sur Internet/.test(text) ? 'C\'est la demande elle-même : collez plutôt la réponse de ChatGPT.' : 'Aucun article lisible : demandez à ChatGPT de répondre avec le bloc JSON.'); return; }
       save(items); msg(`${items.length} articles affichés`);
     };
     $('#fcopy').onclick = async () => {
-      await copyText(findPrompt({ name: t.name, color: color ? COLOR_BY_ID[color].name.toLowerCase() : '', material, gender, tiers: t.tiers, carnation: describeCarnation(store.profile?.carnation) }));
+      await copyText(findPrompt({ name: t.name, color: color ? COLOR_BY_ID[color].name.toLowerCase() : '', material, gender, tiers: t.tiers, range: st.range, carnation: describeCarnation(store.profile?.carnation) }));
       window.open('https://chatgpt.com/', '_blank', 'noopener');
     };
     $('#fpaste').onclick = async () => {
@@ -500,9 +528,9 @@ async function renderFind(box, query) {
   const results = () => {
     if (!st.items.length) { setHTML($('#fres'), ''); return; }
     const g = groupFinds(st.items, t.tiers);
-    const list = st.tab === 'all' ? ['mid', 'entry', 'high', 'used'].flatMap((k) => g[k]) : g[st.tab];
+    const list = ['entry', 'mid', 'high', 'used'].flatMap((k) => g[k]).sort((a, b) => (a.price ?? 1e9) - (b.price ?? 1e9));
     setHTML($('#fres'), html`<section class="card"><div class="row-between"><h3 style="margin:0">Articles trouvés pour vous</h3><button class="btn btn-sm btn-ghost" id="fclear">Effacer</button></div>
-      <div class="chips chips-scroll" role="group" aria-label="Gamme" style="margin:10px 0">${FIND_TABS.map(([id, l]) => html`<button class="chip" data-ft="${id}" aria-pressed="${st.tab === id}">${l}${id === t.worth ? ' · conseillé' : ''} ${id === 'all' ? '' : `(${g[id].length})`}</button>`)}</div>
+      <p class="small" style="margin:8px 0 10px"><strong>${list.length} articles entre ${st.range.min || 0} et ${st.range.max ? `${st.range.max} €` : '…'}</strong>, du moins cher au plus cher.</p>
       <p class="small muted" style="margin:0 0 10px">Mon conseil pour cette pièce : ${worthLabel.toLowerCase()} de gamme${t.worth === 'high' ? ', ou haut de gamme d\'occasion' : ''}. Touchez « Vérifier » : l'app lit l'article et dit s'il vaut l'achat pour votre dressing.</p>
       ${list.length ? html`<div class="find-grid">${list.map((it) => html`<article class="find-card">
         <div class="find-img">${it.image ? html`<img src="${img(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : html`<span aria-hidden="true">🛍️</span>`}</div>
@@ -513,7 +541,6 @@ async function renderFind(box, query) {
         <div class="btn-row find-actions"><a class="btn btn-sm btn-primary" href="#/shopping/check?q=${encodeURIComponent(isOffer(it.url) ? [it.title, it.shop, it.price ? `${String(it.price).replace('.', ',')} €` : ''].filter(Boolean).join(' ') : it.url)}">Vérifier</a><a class="btn btn-sm" href="${safeUrl(it.url)}" target="_blank" rel="noopener noreferrer">Voir</a></div>
       </article>`)}</div>` : html`<p class="small muted">Aucun article dans cette gamme.</p>`}
       <p class="small muted" style="margin-top:10px">Prix et stocks relevés au moment de la recherche : à confirmer sur la boutique.</p></section>`);
-    $('#fres').querySelectorAll('[data-ft]').forEach((b) => { b.onclick = () => { st.tab = b.dataset.ft; results(); }; });
     $('#fclear').onclick = () => save([]);
     $('#fres').querySelectorAll('.find-img img').forEach((im) => { im.onerror = () => { im.replaceWith('🛍️'); }; });
   };
