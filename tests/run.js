@@ -971,6 +971,16 @@ test('Superposition : surchemise + manteau par le froid seulement, pas de mantea
   ok(at(-2).some(casualPlusCoat), 'la superposition reste proposée par grand froid');
 });
 
+test('Veste et pantalon presque de la même couleur évités (sauf vrai costume)', () => {
+  const W = [G('chemise', 'haut', 'white'), G('surchemise', 'veste', 'camel', { material: 'Laine' }), G('chino', 'bas', 'cognac'), G('flanelle', 'bas', 'charcoal'), G('derbies', 'chaussures', 'navy')];
+  const r = recommend({ garments: W, occasionId: 'daily', profileId: 'p', weather: { temp: 12, feel: 12, tempMax: 14, tempMin: 10, pop: 0, wind: 5, code: 1 }, now: Date.parse('2026-12-01T08:00:00Z') });
+  ok(r.options[0].pieces.bottom.color.id === 'charcoal' || !r.options[0].pieces.layer, 'veste camel + chino cognac en tête');
+  ok(r.options.filter((o) => o.pieces.layer && o.pieces.bottom.color.id === 'cognac').every((o) => o.bonus.some((x) => /dépareillé/.test(x))), 'malus expliqué');
+  const set = [G('veste-costume', 'veste', 'navy', { setId: 's1' }), G('pantalon-costume', 'bas', 'navy', { setId: 's1' }), G('chemise', 'haut', 'white'), G('derbies', 'chaussures', 'chocolate')];
+  const r2 = recommend({ garments: set, occasionId: 'office', profileId: 'p', weather: { temp: 15, feel: 15, tempMax: 16, tempMin: 12, pop: 0, wind: 5, code: 1 }, now: Date.parse('2026-12-01T08:00:00Z') });
+  ok(!(r2.options[0].bonus || []).some((b) => /dépareillé/.test(b)), 'un vrai costume n\'est pas pénalisé');
+});
+
 test('Trouver en ligne : demande ChatGPT, lecture des articles, classement par gamme', async () => {
   const { priceTiers } = await import('../src/domain/tiers.js');
   const { findPrompt, parseFinds, groupFinds, tierOfPrice, findHref } = await import('../src/domain/finds.js');

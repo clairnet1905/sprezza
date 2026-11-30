@@ -4,7 +4,7 @@ import { AVAILABLE_STATES, SUB_INFO, ROLE_LABELS, isEveryday } from '../data/tax
 import { OCCASION_BY_ID, OUTFIT_MODES } from '../data/occasions.js';
 import { COLOR_TRAITS } from '../data/colors.js';
 import { scoreOutfit, SUB_AFFINITY, garmentFormality, outfitFormality } from './scoring.js';
-import { classifyHarmony, colorName, luminance, colorHex, hexToRgb } from './colors.js';
+import { classifyHarmony, colorName, luminance, colorHex, hexToRgb, deltaE } from './colors.js';
 import { seasonFromDate, climateFeel } from './weather.js';
 import { CAPSULE } from '../data/capsule.js';
 import { WORK_KIT, WORK_PRICE_CAP } from '../data/workwear.js';
@@ -348,6 +348,11 @@ export function recommend(input) {
       if (prefs.carnation) { const ff = faceFit(pieces, prefs.carnation); if (ff.delta) { rank += ff.delta; bonus.push(`${ff.delta > 0 ? '+' : '−'}${Math.abs(ff.delta)} couleurs et contraste selon votre carnation`); } }
       if (needsOuter(env) && !outer) { rank -= 4; bonus.push('−4 couche extérieure manquante'); }
       if (!needsOuter(env) && env.mild && outer) { const fit = env.feel < 14 && warmthOf(outer) <= 4 ? 1.5 : -2; rank += fit; if (fit > 0) bonus.push('+1.5 couche légère pour la fraîcheur'); }
+      // Veste ou manteau presque de la couleur du pantalon : effet « costume dépareillé » (sauf vrai costume, pièces reliées).
+      { const hx = (g) => g.color?.hex || colorHex(g.color?.id);
+        const clash = bottom && [layer, outer].filter(Boolean).find((j) => !(j.setId && j.setId === bottom.setId) && deltaE(hx(j), hx(bottom)) < 22);
+        // Tons moyens (camel/cognac, kaki/beige) : l'effet saute aux yeux ; tons sombres (anthracite, marine) : plus discret.
+        if (clash) { const dark = luminance(hx(clash)) < 0.08 && luminance(hx(bottom)) < 0.08; const w = dark ? 1 : 4; rank -= w; bonus.push(`−${w} ${(SUB_INFO[clash.sub]?.name || 'veste').toLowerCase()} et pantalon presque de la même couleur : on dirait un costume dépareillé`); } }
       // Superposition veste + manteau : logique par le froid, de trop dès qu'il fait doux.
       if (layer && outer && !forced.layer && !forced.outer) {
         const tailored = ['blazer', 'veste-costume'].includes(layer.sub);
