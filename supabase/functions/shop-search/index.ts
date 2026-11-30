@@ -1,0 +1,73 @@
+// SPREZZA — fonction serveur « shop-search » : recherche d'articles en vente (Google Shopping via SerpAPI).
+// La clé SERPAPI_KEY est un secret Supabase : elle ne quitte jamais le serveur et n'est jamais envoyée à l'app.
+// Réservée aux comptes connectés (rôle « authenticated »), limitée par compte et mise en cache 24 h.
+// Déploiement : voir supabase/TROUVER-EN-LIGNE.md
+
+const ALLOWED_ORIGINS = ["https://clairnet1905.github.io", "http://localhost:8000", "http://localhost:8001", "http://127.0.0.1:8000"];
+const PER_USER_PER_DAY = Number(Deno.env.get("SHOP_SEARCH_PER_DAY") ?? "15");
+const cache = new Map<string, { at: number; items: unknown[] }>();
+const usage = new Map<string, { day: string; n: number }>();
+
+function cors(origin: string | null) {
+  return {
+    "Access-Control-Allow-Origin": origin && ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
+    "Access-Control-Allow-Headers": "authorization, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Vary": "Origin",
+  };
+}
+const json = (body: unknown, status: number, h: Record<string, string>) =>
+  new Response(JSON.stringify(body), { status, headers: { ...h, "Content-Type": "application/json" } });
+
+// La passerelle Supabase a déjà vérifié la signature du jeton (verify_jwt) : on lit seulement son contenu.
+function claims(req: Request): { sub?: string; role?: string } {
+  try {
+    const t = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").split(".")[1];
+    return JSON.parse(atob(t.replace(/-/g, "+").replace(/_/g, "/")));
+  } catch { return {}; }
+}
+
+Deno.serve(async (req) => {
+  const h = cors(req.headers.get("origin"));
+  if (req.method === "OPTIONS") return new Response("ok", { headers: h });
+  if (req.method !== "POST") return json({ error: "POST uniquement" }, 405, h);
+
+  const c = claims(req);
+  if (c.role !== "authenticated" || !c.sub) return json({ error: "Connectez-vous dans SPREZZA pour utiliser la recherche" }, 401, h);
+
+  const key = Deno.env.get("SERPAPI_KEY");
+  if (!key) return json({ error: "Clé SERPAPI_KEY absente des secrets Supabase" }, 503, h);
+
+  let q = "";
+  try { q = String((await req.json())?.q ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 120); } catch { /* corps invalide */ }
+  if (q.length < 3) return json({ error: "Requête trop courte" }, 400, h);
+
+  const hit = cache.get(q.toLowerCase());
+  if (hit && Date.now() - hit.at < 24 * 3600e3) return json({ items: hit.items, cached: true }, 200, h);
+
+  const day = new Date().toISOString().slice(0, 10);
+  const u = usage.get(c.sub);
+  const n = u && u.day === day ? u.n : 0;
+  if (n >= PER_USER_PER_DAY) return json({ error: "Limite quotidienne atteinte" }, 429, h);
+  usage.set(c.sub, { day, n: n + 1 });
+
+  const url = new URL("https://serpapi.com/search.json");
+  for (const [k, v] of Object.entries({ engine: "google_shopping", q, gl: "fr", hl: "fr", google_domain: "google.fr", num: "30", api_key: key })) url.searchParams.set(k, v);
+  const r = await fetch(url, { signal: AbortSignal.timeout(20000) }).catch(() => null);
+  if (!r) return json({ error: "Service de recherche injoignable" }, 502, h);
+  if (r.status === 429) return json({ error: "Quota du service de recherche épuisé ce mois-ci" }, 429, h);
+  if (!r.ok) return json({ error: `Service de recherche : erreur ${r.status}` }, 502, h);
+  const d = await r.json();
+
+  const items = (d.shopping_results ?? []).slice(0, 30).map((x: Record<string, unknown>) => ({
+    title: String(x.title ?? "").slice(0, 140),
+    shop: String(x.source ?? "").slice(0, 60),
+    price: typeof x.extracted_price === "number" ? x.extracted_price : null,
+    url: String(x.link ?? x.product_link ?? ""),
+    image: String(x.thumbnail ?? ""),
+    used: /occasion|reconditionn|vinted|vestiaire/i.test(`${x.second_hand_condition ?? ""} ${x.source ?? ""}`),
+  })).filter((x: { title: string; url: string }) => x.title && x.url.startsWith("http"));
+
+  cache.set(q.toLowerCase(), { at: Date.now(), items });
+  return json({ items }, 200, h);
+});

@@ -24,6 +24,7 @@ import { garmentCard, AVAIL_LABEL, deleteGarment, proposalCard, saveOutfit, wear
 import { navigate } from '../app.js';
 import { renderDetail, REPLACE_LABEL, replaceDialog } from './wardrobe.js';
 import { tiersHref } from '../domain/tiers.js';
+import { findHref } from '../domain/finds.js';
 
 const LEVEL = { high: ['Prioritaire', 'tag-danger'], mid: ['Important', 'tag-warn'], low: ['À prévoir', ''] };
 export async function renderBilan(main) {
@@ -53,7 +54,7 @@ export async function renderBilan(main) {
       <div class="stat" style="min-width:34px">${i + 1}</div>${swatch(colorHex(b.item.color), b.item.name)}
       <div style="flex:1"><strong>${b.item.name}</strong> <span class="small muted">· ${b.item.material} · ${b.item.budget[0]}–${b.item.budget[1]} €</span>
         <div class="small">${b.why}.</div>
-        <div class="btn-row" style="margin-top:6px"><a class="btn btn-sm" href="#/shopping?q=${encodeURIComponent(q(b.item))}">${icon('search')} La chercher</a><a class="btn btn-sm" href="${tiersHref({ sub: b.item.sub, name: b.item.name, color: b.item.color, material: b.item.material })}">💶 3 gammes de prix</a><a class="btn btn-sm btn-ghost" href="#/wardrobe/new?capsule=${b.item.id}">Je l'ai déjà : créer la fiche</a></div></div></div></div>`)}</div>`
+        <div class="btn-row" style="margin-top:6px"><a class="btn btn-sm" href="#/shopping?q=${encodeURIComponent(q(b.item))}">${icon('search')} La chercher</a><a class="btn btn-sm btn-primary" href="${findHref({ sub: b.item.sub, name: b.item.name, color: b.item.color, material: b.item.material })}">🛍️ Trouver en ligne</a><a class="btn btn-sm" href="${tiersHref({ sub: b.item.sub, name: b.item.name, color: b.item.color, material: b.item.material })}">💶 3 gammes de prix</a><a class="btn btn-sm btn-ghost" href="#/wardrobe/new?capsule=${b.item.id}">Je l'ai déjà : créer la fiche</a></div></div></div></div>`)}</div>`
     : html`<div class="card"><p class="muted">Aucun achat ne changerait vraiment votre dressing : il est déjà bien construit.</p></div>`}
 
     <h2>Ce qui manque vraiment</h2>

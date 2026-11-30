@@ -26,6 +26,7 @@ export async function render(main, params, query) {
   if (tab === 'history') return renderHistory(box);
   if (tab === 'check') return renderCheck(box, query);
   if (tab === 'tiers') return renderTiers(box, query);
+  if (tab === 'find') return renderFind(box, query);
   return renderSearch(box, query);
 }
 
@@ -412,6 +413,7 @@ async function renderCheck(box, query) {
 // ---------------------------------------------------------------- 3 gammes
 async function renderTiers(box, query) {
   const { priceTiers } = await import('../domain/tiers.js');
+  const { findHref } = await import('../domain/finds.js');
   const { parseProduct } = await import('../domain/product-parse.js');
   const name = query?.get('name') || ''; const material = query?.get('material') || '';
   let sub = query?.get('sub') || '';
@@ -429,6 +431,91 @@ async function renderTiers(box, query) {
       ${x.shops.length ? html`<div class="btn-row">${shopLinks(x.shops)}</div>` : html`<p class="small muted">Pas de boutique de cette gamme dans la liste pour ce type de pièce : utilisez Google Shopping ci-dessous.</p>`}
       ${x.secondHand?.length ? html`<p class="small" style="margin:8px 0 4px"><strong>D'occasion, 2 à 3 fois moins cher :</strong></p><div class="btn-row">${shopLinks(x.secondHand)}</div>` : ''}
     </section>`)}</div>
-    <div class="btn-row" style="margin-top:12px"><a class="btn" href="${safeUrl(t.googleShopping)}" target="_blank" rel="noopener noreferrer">${icon('search')} Comparer les prix (Google Shopping)</a><a class="btn btn-primary" href="#/shopping/check">Vous avez trouvé ? Vérifier l'article</a></div>
+    <div class="btn-row" style="margin-top:12px"><a class="btn" href="${safeUrl(t.googleShopping)}" target="_blank" rel="noopener noreferrer">${icon('search')} Comparer les prix (Google Shopping)</a><a class="btn btn-primary" href="${findHref({ sub, name, color, material })}">🛍️ Trouver des articles en ligne</a><a class="btn" href="#/shopping/check">Vous avez trouvé ? Vérifier l'article</a></div>
     <p class="small muted" style="margin-top:10px">Prix indicatifs du marché français, à vérifier au moment de l'achat. Chaque bouton ouvre la recherche de la boutique : l'app ne voit pas les prix ni les stocks en direct.</p>`);
+}
+
+// ---------------------------------------------------------------- Trouver en ligne
+const FIND_TABS = [['all', 'Tout'], ['entry', 'Entrée'], ['mid', 'Milieu'], ['high', 'Haut'], ['used', 'Occasion']];
+async function renderFind(box, query) {
+  const { priceTiers } = await import('../domain/tiers.js');
+  const { parseProduct } = await import('../domain/product-parse.js');
+  const { findPrompt, parseFinds, groupFinds } = await import('../domain/finds.js');
+  const { describeCarnation } = await import('../domain/carnation.js');
+  const { shopSearchStatus, searchOnline } = await import('../services/shop-search.js');
+  const name = query?.get('name') || ''; const material = query?.get('material') || '';
+  let sub = query?.get('sub') || '';
+  if (!SUB_INFO[sub]) sub = parseProduct(`${name} ${sub} ${material}`).sub || '';
+  if (!sub) { setHTML(box, html`<div class="card"><p>Type de pièce non reconnu. <a href="#/shopping/search">Rechercher librement</a></p></div>`); return; }
+  let color = query?.get('color') || '';
+  if (!COLOR_BY_ID[color]) color = parseProduct(`${name} ${color}`).color || '';
+  const gender = genderOf();
+  const t = priceTiers({ sub, name, color, material }, { gender });
+  const searchQ = [t.query, material && material.split(/[,(]/)[0].trim().toLowerCase(), gender].filter(Boolean).join(' ');
+  const memKey = `finds:${sub}:${color}:${material}`;
+  const st = { items: (await store.repo.kvGet(memKey, null))?.items || [], tab: 'all', status: await shopSearchStatus() };
+  const worthLabel = { entry: 'Entrée', mid: 'Milieu', high: 'Haut' }[t.worth];
+  setHTML(box, html`<section class="card card-accent"><div class="row" style="gap:10px;align-items:center">${color ? swatch(colorHex(color)) : ''}<div><div class="eyebrow">Trouver en ligne</div><h2 style="margin:0">${t.name}${color ? ` ${COLOR_BY_ID[color].name.toLowerCase()}` : ''}</h2>${material ? html`<p class="small muted" style="margin:2px 0 0">Matière conseillée : ${material}</p>` : ''}</div></div>
+    <div id="fsrc" style="margin-top:12px"></div></section>
+    <div id="fres" style="margin-top:12px"></div>`);
+  const $ = (q) => box.querySelector(q);
+  const save = (items) => { st.items = items; store.repo.kvSet(memKey, { items, at: Date.now() }); results(); };
+
+  const source = () => {
+    const auto = st.status === 'ready';
+    setHTML($('#fsrc'), auto
+      ? html`<button class="btn btn-primary" id="fauto">${icon('search')} Chercher les articles</button> <span class="small muted" id="fmsg"></span>`
+      : html`<p class="small" style="margin:0 0 8px">ChatGPT cherche les articles pour vous, l'app les affiche et les vérifie :</p>
+        <div class="btn-row"><button class="btn btn-primary" id="fcopy">1. Copier la demande et ouvrir ChatGPT</button><button class="btn" id="fpaste">2. 📋 Coller sa réponse</button></div>
+        <details style="margin-top:8px"><summary class="small">Coller à la main</summary><textarea id="fta" rows="4" placeholder="Collez ici la réponse de ChatGPT (bloc JSON)"></textarea><button class="btn btn-sm" id="fread" style="margin-top:6px">Afficher les articles</button></details>
+        <p class="small muted" style="margin:8px 0 0" id="fmsg">${st.status === 'error' ? `Recherche automatique indisponible (${st.err}) : passez par ChatGPT.` : st.status === 'missing' ? 'Recherche automatique : pas encore installée (voir le guide).' : st.status === 'signed-out' ? 'Recherche automatique : connectez-vous (Réglages › Synchronisation) une fois qu\'elle est installée.' : ''}</p>`);
+    const msg = (m) => { const el = $('#fmsg'); if (el) el.textContent = m; };
+    if (auto) {
+      $('#fauto').onclick = async () => {
+        $('#fauto').disabled = true; msg('Recherche en cours…');
+        try { const items = parseFinds(JSON.stringify(await searchOnline(searchQ))); save(items); msg(items.length ? `${items.length} articles trouvés` : 'Aucun article trouvé'); }
+        catch (e) { st.status = e.code === 'missing' ? 'missing' : 'error'; st.err = e.message; source(); return; }
+        finally { const b = $('#fauto'); if (b) b.disabled = false; }
+      };
+      if (!st.items.length) $('#fauto').click();
+      return;
+    }
+    const read = (text) => {
+      const items = parseFinds(text);
+      if (!items.length) { msg(/Cherche sur Internet/.test(text) ? 'C\'est la demande elle-même : collez plutôt la réponse de ChatGPT.' : 'Aucun article lisible : demandez à ChatGPT de répondre avec le bloc JSON.'); return; }
+      save(items); msg(`${items.length} articles affichés`);
+    };
+    $('#fcopy').onclick = async () => {
+      await copyText(findPrompt({ name: t.name, color: color ? COLOR_BY_ID[color].name.toLowerCase() : '', material, gender, tiers: t.tiers, carnation: describeCarnation(store.profile?.carnation) }));
+      window.open('https://chatgpt.com/', '_blank', 'noopener');
+    };
+    $('#fpaste').onclick = async () => {
+      try { read(await navigator.clipboard.readText()); } catch { $('#fta').closest('details').open = true; $('#fta').focus(); msg('Collez la réponse dans le champ ci-dessous.'); }
+    };
+    $('#fread').onclick = () => read($('#fta').value);
+  };
+
+  const img = (u) => `https://wsrv.nl/?url=${encodeURIComponent(u)}&w=320&h=320&fit=contain&cbg=F4F1EA&output=webp&q=80`;
+  const TIER_TAG = { entry: 'Entrée', mid: 'Milieu', high: 'Haut', used: 'Occasion' };
+  const results = () => {
+    if (!st.items.length) { setHTML($('#fres'), ''); return; }
+    const g = groupFinds(st.items, t.tiers);
+    const list = st.tab === 'all' ? ['mid', 'entry', 'high', 'used'].flatMap((k) => g[k]) : g[st.tab];
+    setHTML($('#fres'), html`<section class="card"><div class="row-between"><h3 style="margin:0">Articles trouvés pour vous</h3><button class="btn btn-sm btn-ghost" id="fclear">Effacer</button></div>
+      <div class="chips chips-scroll" role="group" aria-label="Gamme" style="margin:10px 0">${FIND_TABS.map(([id, l]) => html`<button class="chip" data-ft="${id}" aria-pressed="${st.tab === id}">${l}${id === t.worth ? ' · conseillé' : ''} ${id === 'all' ? '' : `(${g[id].length})`}</button>`)}</div>
+      <p class="small muted" style="margin:0 0 10px">Mon conseil pour cette pièce : ${worthLabel.toLowerCase()} de gamme${t.worth === 'high' ? ', ou haut de gamme d\'occasion' : ''}. Touchez « Vérifier » : l'app lit l'article et dit s'il vaut l'achat pour votre dressing.</p>
+      ${list.length ? html`<div class="find-grid">${list.map((it) => html`<article class="find-card">
+        <div class="find-img">${it.image ? html`<img src="${img(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : html`<span aria-hidden="true">🛍️</span>`}</div>
+        <div class="find-body"><span class="tag ${it.tier === t.worth ? 'tag-ok' : ''}">${TIER_TAG[it.tier]}</span>
+          <strong class="find-title">${it.title}</strong>
+          <span class="small muted">${it.shop}${it.material ? ` · ${it.material}` : ''}</span>
+          <strong>${it.price ? fmtEUR(it.price) : 'Prix à voir'}</strong></div>
+        <div class="btn-row find-actions"><a class="btn btn-sm btn-primary" href="#/shopping/check?q=${encodeURIComponent(it.url)}">Vérifier</a><a class="btn btn-sm" href="${safeUrl(it.url)}" target="_blank" rel="noopener noreferrer">Voir</a></div>
+      </article>`)}</div>` : html`<p class="small muted">Aucun article dans cette gamme.</p>`}
+      <p class="small muted" style="margin-top:10px">Prix et stocks relevés au moment de la recherche : à confirmer sur la boutique.</p></section>`);
+    $('#fres').querySelectorAll('[data-ft]').forEach((b) => { b.onclick = () => { st.tab = b.dataset.ft; results(); }; });
+    $('#fclear').onclick = () => save([]);
+    $('#fres').querySelectorAll('.find-img img').forEach((im) => { im.onerror = () => { im.replaceWith('🛍️'); }; });
+  };
+  source(); results();
 }

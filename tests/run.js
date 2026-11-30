@@ -950,6 +950,21 @@ test('3 gammes : prix, qualité, boutiques par gamme et gamme conseillée', asyn
   ok(/acrylique/.test(priceTiers({ sub: 'pull' }).tiers[0].quality));
 });
 
+test('Trouver en ligne : demande ChatGPT, lecture des articles, classement par gamme', async () => {
+  const { priceTiers } = await import('../src/domain/tiers.js');
+  const { findPrompt, parseFinds, groupFinds, tierOfPrice, findHref } = await import('../src/domain/finds.js');
+  const t = priceTiers({ sub: 'pull', color: 'navy' });
+  const p = findPrompt({ name: 'Pull', color: 'marine', material: 'mérinos', tiers: t.tiers, carnation: 'peau claire, cheveux bruns' });
+  ok(/Pull marine en mérinos/.test(p) && /30–55 €/.test(p) && /peau claire/.test(p) && /```json/.test(p));
+  const reply = 'Voici :\n```json\n[{"titre":"Pull mérinos marine","boutique":"Uniqlo","prix":"39,90 €","lien":"https://www.uniqlo.com/fr/p/1","image":"https://img.example/1.jpg"},\n{"title":"Pull extra-fin","shop":"Asket","price":120,"url":"https://www.asket.com/p/2"},\n{"titre":"Pull Loro","boutique":"Vinted","prix":95,"lien":"https://www.vinted.fr/items/3"},\n{"titre":"Recherche","prix":10,"lien":"https://www.google.com/search?q=pull"},\n{"titre":"Doublon","lien":"https://www.uniqlo.com/fr/p/1"},]\n```';
+  const items = parseFinds(reply);
+  eq(items.length, 3); eq(items[0].price, 39.9); eq(items[0].shop, 'Uniqlo'); ok(items[2].used, 'Vinted = occasion');
+  eq(tierOfPrice(39.9, t.tiers), 'entry'); eq(tierOfPrice(120, t.tiers), 'mid'); eq(tierOfPrice(300, t.tiers), 'high');
+  const g = groupFinds(items, t.tiers); eq(g.entry.length, 1); eq(g.mid.length, 1); eq(g.used.length, 1);
+  eq(parseFinds(p).length, 0, 'la demande elle-même ne donne aucun article');
+  ok(findHref({ sub: 'pull', color: 'navy' }).startsWith('#/shopping/find?sub=pull'));
+});
+
 test('Bilan du mois : portées, qui dorment, coût par port, achats face au budget', async () => {
   const { monthReport } = await import('../src/domain/month.js');
   const a = G('chemise', 'haut', 'white', { price: 60, createdAt: '2026-01-10T10:00:00Z' }); const b = G('pull', 'haut', 'navy', { createdAt: '2026-01-10T10:00:00Z' });

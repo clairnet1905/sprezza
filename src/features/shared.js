@@ -18,6 +18,7 @@ import { colorHex, colorName } from '../domain/colors.js';
 import { afterWear } from '../domain/care.js';
 import { inspirationQuery, genderWord } from '../services/pexels.js';
 import { tiersHref } from '../domain/tiers.js';
+import { findHref } from '../domain/finds.js';
 
 /** Bloc « Inspiration : photos réelles » (chargé à la demande, voir app.js). */
 export function inspireBlock(query, label = 'Inspiration : photos réelles similaires') {
@@ -259,7 +260,7 @@ export function upgradeBlock(u) {
     <div style="flex:1"><div class="eyebrow">La pièce qui manque à cette tenue</div>
       <div><strong>${c.name}</strong> <span class="small muted">· ${c.material} · ${c.budget[0]}–${c.budget[1]} €</span></div>
       <div class="small">${u.text}</div>
-      <div class="btn-row" style="margin-top:6px"><a class="btn btn-sm" href="#/shopping?q=${encodeURIComponent(q)}">${icon('search')} La chercher</a><a class="btn btn-sm" href="${tiersHref({ sub: c.sub, name: c.name, color: c.color, material: c.material })}">💶 3 gammes</a><a class="btn btn-sm btn-ghost" href="#/capsule">Voir ma capsule</a></div>
+      <div class="btn-row" style="margin-top:6px"><a class="btn btn-sm" href="#/shopping?q=${encodeURIComponent(q)}">${icon('search')} La chercher</a><a class="btn btn-sm btn-primary" href="${findHref({ sub: c.sub, name: c.name, color: c.color, material: c.material })}">🛍️ Trouver en ligne</a><a class="btn btn-sm" href="${tiersHref({ sub: c.sub, name: c.name, color: c.color, material: c.material })}">💶 3 gammes</a><a class="btn btn-sm btn-ghost" href="#/capsule">Voir ma capsule</a></div>
       <div class="small muted">Suggestion d'achat : vous ne l'avez pas dans votre dressing.</div></div></div></div>`;
 }
 
