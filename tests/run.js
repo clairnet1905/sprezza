@@ -990,6 +990,15 @@ test('Surchemise épaisse (chaleur 4) : portée seule en blouson par le frais, j
   ok(at(4, 1).every((o) => o.pieces.outer), 'grand froid : manteau obligatoire');
 });
 
+test('« Jamais pour travailler » : pièce exclue des tenues de ménage et client + travail, gardée ailleurs', () => {
+  const W = [G('tee-shirt', 'haut', 'navy', { material: 'Coton' }), G('polo-sport', 'haut', 'charcoal', { material: 'Coton', noWork: true }), G('pantalon-travail', 'bas', 'charcoal'), G('chaussures-travail', 'chaussures', 'black')];
+  const r = recommend({ garments: W, occasionId: 'work-cleaning', profileId: 'p', weather: { temp: 15, feel: 15, tempMax: 16, tempMin: 12, pop: 0, wind: 5, code: 1 } });
+  ok(r.options.length && r.options.every((o) => o.pieces.top.sub === 'tee-shirt'), 'pièce exclue proposée');
+  ok(workwearIssue(W[1]) && /exclue/.test(workwearIssue(W[1])) && !workwearIssue(W[0]));
+  const d = recommend({ garments: [...W, G('chino', 'bas', 'beige'), G('baskets', 'chaussures', 'white')], occasionId: 'daily', profileId: 'p', weather: { temp: 15, feel: 15, tempMax: 16, tempMin: 12, pop: 0, wind: 5, code: 1 } });
+  ok(d.options.some((o) => o.pieces.top.noWork) || d.info.counts.top === 2, 'la pièce reste disponible en dehors du travail');
+});
+
 test('Trouver en ligne : demande ChatGPT, lecture des articles, classement par gamme', async () => {
   const { priceTiers } = await import('../src/domain/tiers.js');
   const { findPrompt, parseFinds, groupFinds, tierOfPrice, findHref } = await import('../src/domain/finds.js');

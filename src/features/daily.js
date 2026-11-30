@@ -169,6 +169,9 @@ export async function renderDaily(box, { onShowAll } = {}) {
             <div class="piece-list">${piecesList(pieces).map(([r, g]) => (best && pieces === best.pieces && ['top', 'bottom', 'layer', 'outer', 'shoes'].includes(r) ? pickRow(r, g) : pieceRow(r, g)))}</div>${best && pieces === best.pieces ? html`<p class="small muted" style="margin:6px 0 0">Touchez une pièce pour en choisir une autre dans votre dressing.</p>` : ''}
             <div><div class="mannequin-wrap">${outfitMannequin(pieces)}</div><div class="schema-label">Vos pièces, posées comme portées · touchez pour agrandir</div></div>
           </div>
+          ${occ?.workwear ? html`<details class="nowork-block small" style="margin-top:8px"><summary>🚫 Une pièce à ne jamais porter pour travailler ?</summary>
+            <p class="muted" style="margin:6px 0">Elle ne sera plus jamais proposée pour le ménage ni pour « Client + travail ». Réversible dans sa fiche.</p>
+            <div class="btn-row">${piecesList(pieces).filter(([r]) => !['belt', 'accessory'].includes(r)).map(([, g]) => html`<button type="button" class="btn btn-sm" data-nowork="${g.id}">${g.name}</button>`)}</div></details>` : ''}
           ${wearBlock(pieces, { occasion: OCCASION_BY_ID[st.occasionId], env: res.info.env, howTo: best && pieces === best.pieces ? best.howTo : null })}
           ${promptBlock(pieces, { env: res.info.env, occasion: OCCASION_BY_ID[st.occasionId], style: best && pieces === best.pieces ? best.style : identifyStyle(pieces, { occasion: OCCASION_BY_ID[st.occasionId] }) })}
           ${best && !wornToday && !plannedToday || (best && st.showProposal) ? html`<p class="small" style="margin-top:10px">${best.reasons.slice(0, 2).join(' ')}</p>${best.warnings.length ? html`<div class="callout callout-warn small">${best.warnings[0]}</div>` : ''}${res.backup?.changes?.length ? html`<p class="small"><strong>Plan B :</strong> ${res.backup.changes.join(' ; ')}.</p>` : ''}${OCCASION_BY_ID[st.occasionId]?.workwear === true ? workKitBlock(all, { tips: false }) : upgradeBlock(best.upgrade)}` : ''}
@@ -193,6 +196,14 @@ export async function renderDaily(box, { onShowAll } = {}) {
     hydratePhotos(box);
     box.querySelectorAll('[data-prep]').forEach((c) => c.onchange = async () => { prepDone[c.dataset.prep] = c.checked; await store.repo.kvSet(PREP_KEY, prepDone); const sm = c.closest('details').querySelector('summary .small'); const all2 = c.closest('ul').querySelectorAll('[data-prep]'); sm.textContent = `${[...all2].filter((x) => x.checked).length}/${all2.length}`; });
     box.querySelector('[data-dresscode]')?.addEventListener('click', () => dressCodeDialog((occId) => { st.occasionId = occId; st.offset = 0; st.imposed = {}; st.colder = 0; st.showProposal = true; draw(); }));
+    box.querySelectorAll('[data-nowork]').forEach((b) => b.onclick = async () => {
+      const g = all.find((x) => x.id === b.dataset.nowork); if (!g) return;
+      g.noWork = true; await store.repo.put('garments', { ...g });
+      if (streak && Object.values(streak.ids || {}).includes(g.id)) { streak = null; await store.repo.kvSet(WORK_KEY, null); }
+      st.imposed = {}; st.offset = 0;
+      toast(`Retirée des tenues de travail : « ${g.name} »`, { action: 'Annuler', onAction: async () => { g.noWork = false; await store.repo.put('garments', { ...g }); draw(); } });
+      draw();
+    });
     box.querySelectorAll('[data-wdays]').forEach((b) => b.onclick = async () => { streak = { ...(streak || { ids: {}, start: today }), days: +b.dataset.wdays }; await store.repo.kvSet(WORK_KEY, streak); draw(); });
     box.querySelectorAll('[data-pick]').forEach((b) => b.onclick = () => {
       const role = b.dataset.pick;

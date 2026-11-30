@@ -24,6 +24,7 @@ const FRAGILE = /cachemire|mérinos|merinos|laine|soie|\blin\b|daim|suède|suede
 /** Pourquoi une pièce ne convient pas au ménage (null si elle convient). */
 export function workwearIssue(g, role = roleOf(g), { light = false } = {}) {
   if (['accessory', 'belt'].includes(role)) return null;
+  if (g.noWork) return 'exclue par vous des tenues de travail';
   // « Client + travail » : la veste s'enfile seulement pour le rendez-vous, elle ne travaille pas
   if (light && ['layer', 'outer'].includes(role)) return null;
   if (FRAGILE.test(`${g.material || ''} ${g.composition || ''}`)) return 'matière fragile pour le ménage (laine, lin, daim…)';
