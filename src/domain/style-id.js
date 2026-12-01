@@ -52,11 +52,61 @@ const subName = (s) => (SUB_INFO[s]?.name || s).toLowerCase();
  * Style reconnu d'une tenue.
  * @returns {{id, label, origin, name, why, score, second}|null}
  */
-export function identifyStyle(pieces, { occasion = null, mode = null, month = null } = {}) {
+export function identifyStyle(pieces, { occasion = null, mode = null, month = null, prefer = null } = {}) {
   if (!pieces) return null;
   if (occasion?.workwear === true) return { id: 'workwear', label: STYLE_LABEL.workwear[0], origin: STYLE_LABEL.workwear[1], name: 'Workwear soigné', why: 'pratique, lavable et propre devant les clients', score: 0, second: null };
   const list = [...ROLES.map((r) => pieces[r]), ...(pieces.accessories || [])].filter(Boolean);
   if (!list.length) return null;
+  const res = styleScores(pieces, { mode, month });
+  // Tenue à la frontière de deux styles (moins d'un point d'écart) : on retient celui qui est visé
+  const alt = prefer?.length ? res.find((x) => prefer.includes(x.id)) : null;
+  const best = alt && res[0].score - alt.score <= 1 ? alt : res[0];
+  const s = STYLE_SIGNS[best.id];
+  const cols = [...new Set(list.filter((g) => colorIn(g, s.colors)).map((g) => COLOR_BY_ID[g.color.id]?.name?.toLowerCase() || g.color.name))].slice(0, 2);
+  const parts = [...new Set(best.hits.map((h) => h[1]))].slice(0, 2);
+  if (cols.length) parts.push(`tons ${cols.join(' et ')}`);
+  const [label, origin] = STYLE_LABEL[best.id];
+  return { id: best.id, label, origin, name: STYLE_BY_ID[best.id]?.fr || label, why: parts.join(', ') || 'équilibre général de la tenue', score: Math.round(best.score * 10) / 10, second: (best === res[0] ? res[1] : res[0])?.score > best.score - 1 ? (best === res[0] ? res[1] : res[0]).id : null };
+}
+
+/**
+ * Note de chaque style pour une tenue, du plus ressemblant au moins ressemblant (sert au classement des propositions).
+ * @returns {Array<{id, score, hits}>}
+ */
+// Points de chaque pièce pour chaque style, calculés une fois par pièce (le classement évalue des centaines de tenues)
+const PIECE_CACHE = new WeakMap();
+const WEAR = ['top', 'bottom', 'layer', 'outer', 'shoes'];
+function piecePoints(g) {
+  const sig = `${g.sub}|${g.color?.id}|${g.color?.hex}|${g.material}`;
+  const c = PIECE_CACHE.get(g); if (c && c.sig === sig) return c.v;
+  const v = {}; const wear = WEAR.includes(SUB_INFO[g.sub]?.role); const mat = String(g.material || '').toLowerCase();
+  for (const [id, s] of Object.entries(STYLE_SIGNS)) {
+    const pts = s.subs[g.sub] || 0; const col = colorIn(g, s.colors);
+    v[id] = pts + (col && wear ? 0.8 : 0) + (s.mat && g.material && s.mat.test(mat) ? 0.8 : 0);
+  }
+  PIECE_CACHE.set(g, { sig, v });
+  return v;
+}
+/** Version rapide (sans détail des pièces) pour le classement des propositions. @returns {Array<{id, score}>} */
+export function styleRanking(pieces, { month = null } = {}) {
+  const list = [...ROLES.map((r) => pieces[r]), ...(pieces.accessories || [])].filter(Boolean);
+  const of = outfitFormality(pieces);
+  const ids = list.map((g) => g.color?.id).filter(Boolean); const nColors = new Set(ids).size;
+  const pts = list.map(piecePoints);
+  const res = [];
+  for (const [id, s] of Object.entries(STYLE_SIGNS)) {
+    let score = 0; for (const p of pts) score += p[id];
+    if (of !== null) { const [lo, hi] = s.form; score += of >= lo && of <= hi ? 2 : -Math.min(4, 2 * Math.max(lo - of, of - hi)); }
+    if (s.accent && ids.includes(s.accent)) score += 1;
+    if (s.mono && nColors <= 2) score += 1;
+    if (s.summer && month !== null && (month < 4 || month > 8)) score -= 3;
+    res.push({ id, score });
+  }
+  return res.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+}
+
+export function styleScores(pieces, { mode = null, month = null } = {}) {
+  const list = [...ROLES.map((r) => pieces[r]), ...(pieces.accessories || [])].filter(Boolean);
   const of = outfitFormality(pieces);
   const ids = list.map((g) => g.color?.id).filter(Boolean);
   const res = Object.entries(STYLE_SIGNS).map(([id, s]) => {
@@ -74,13 +124,7 @@ export function identifyStyle(pieces, { occasion = null, mode = null, month = nu
     if (mode && STYLE_BY_ID[id]?.modeAffinity === mode) score += 0.6;
     return { id, score, hits: hits.sort((a, b) => b[0] - a[0]) };
   }).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
-  const best = res[0];
-  const s = STYLE_SIGNS[best.id];
-  const cols = [...new Set(list.filter((g) => colorIn(g, s.colors)).map((g) => COLOR_BY_ID[g.color.id]?.name?.toLowerCase() || g.color.name))].slice(0, 2);
-  const parts = [...new Set(best.hits.map((h) => h[1]))].slice(0, 2);
-  if (cols.length) parts.push(`tons ${cols.join(' et ')}`);
-  const [label, origin] = STYLE_LABEL[best.id];
-  return { id: best.id, label, origin, name: STYLE_BY_ID[best.id]?.fr || label, why: parts.join(', ') || 'équilibre général de la tenue', score: Math.round(best.score * 10) / 10, second: res[1] && res[1].score > best.score - 1 ? res[1].id : null };
+  return res;
 }
 
 /**

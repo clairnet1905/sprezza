@@ -1,7 +1,7 @@
 // Mini-exécuteur de tests (navigateur, sans dépendance). Ouvrir /tests/ sur le serveur local.
 import { suggestPalette, isValidHex, paletteNote, classifyHarmony, nearestColor, BOTTOM_IDS } from '../src/domain/colors.js';
 import { MAIN_COLORS, ALL_COLORS, PALETTES_20, ORIGINAL_MATRIX, GARMENT_COLORS, COLOR_TRAITS, COLOR_BY_ID } from '../src/data/colors.js';
-import { scoreOutfit, finalizeCriteria } from '../src/domain/scoring.js';
+import { scoreOutfit, finalizeCriteria, MODE_STYLES } from '../src/domain/scoring.js';
 import { recommend, outfitsUnlocked } from '../src/domain/recommend.js';
 import { manualWeather, parseOpenMeteo, isStale } from '../src/domain/weather.js';
 import { validateAnalysis, validateExport } from '../src/domain/validate.js';
@@ -558,7 +558,9 @@ test('Occasions : chaque moment de la journée a sa propre tenue (le style ne l\
 ];
   const best = (occ) => { const r = recommend({ garments: W, occasionId: occ, season: 'autumn', date: new Date('2026-11-27') }); return r.options.find((o) => o.mode === 'italian') || r.options[0]; };
   const keys = ['daily', 'client', 'office', 'restaurant', 'walk', 'elegant-dinner'].map((o) => best(o));
-  ok(new Set(keys.map((o) => ['top', 'bottom', 'layer', 'shoes'].map((k) => o.pieces[k]?.id).join('|'))).size === 6, 'des occasions donnent la même tenue');
+  // Un seul polo en maille : le vrai look italien peut revenir d'une occasion à l'autre, mais jamais un faux titre « à l'italienne »
+  ok(new Set(keys.map((o) => ['top', 'bottom', 'layer', 'shoes'].map((k) => o.pieces[k]?.id).join('|'))).size >= 4, 'des occasions donnent la même tenue');
+  for (const o of keys) ok(MODE_STYLES.italian.includes(o.style.id) || !/italien/i.test(o.title), `titre italien sur une tenue ${o.style.id} : ${o.title}`);
   ok(['blazer', 'veste-costume'].includes(keys[5].pieces.layer?.sub), 'dîner élégant sans veste');
   ok(keys[5].pieces.top.sub !== 'polo' && keys[1].pieces.layer, 'client/dîner trop décontractés');
   ok(['baskets', 'bottines', 'chelsea'].includes(keys[4].pieces.shoes.sub), 'promenade trop habillée');
@@ -1086,6 +1088,36 @@ test('Bilan : lin + flanelle de même couleur ne sont pas des doublons ; pièce 
   eq(seasonTwinGaps([...base, linen, cotton]).length, 0, 'un chino coton quatre saisons suffit');
   const wg = wardrobeGaps([...base, linen]).find((x) => x.id === `twin-${linen.id}`);
   ok(wg && wg.fix.find.material === 'velours côtelé' && wg.fix.find.color === 'beige');
+});
+
+test('Style annoncé = style réel : titre honnête, pas de doublon de titre, bonus pour vos styles du profil', () => {
+  const W = [G('chemise', 'haut', 'white'), G('chemise', 'haut', 'sky'), G('col-roule', 'haut', 'black'), G('chino', 'bas', 'beige'), G('pantalon', 'bas', 'mid-gray'), G('jean', 'bas', 'navy'),
+    G('blazer', 'veste', 'navy'), G('derbies', 'chaussures', 'black'), G('chelsea', 'chaussures', 'chocolate'), G('baskets', 'chaussures', 'white')];
+  const wx = { temp: 15, feel: 15, tempMax: 17, tempMin: 12, pop: 0, wind: 5, code: 1 };
+  for (const occ of ['daily', 'restaurant', 'elegant-dinner', 'client', 'walk']) {
+    const r = recommend({ garments: W, occasionId: occ, profileId: 'p', weather: wx, now: Date.parse('2026-12-01T08:00:00Z'), noUpgrade: true });
+    eq(new Set(r.options.map((o) => o.title)).size, r.options.length, `titres en double pour ${occ}`);
+    for (const o of r.options) {
+      const coherent = MODE_STYLES[o.mode].includes(o.style.id);
+      ok(coherent || / · /.test(o.title), `${occ} : « ${o.title} » annoncé ${o.mode} mais tenue ${o.style.id}`);
+      if (!coherent) ok(o.reasons.some((x) => /plutôt « /.test(x)), 'écart de style non expliqué');
+    }
+  }
+  const mix = [{ id: 'italian', pct: 60 }, { id: 'british', pct: 40 }];
+  const P = [G('polo', 'haut', 'navy', { material: 'Maille mérinos' }), G('pantalon', 'bas', 'beige'), G('mocassins', 'chaussures', 'chocolate')];
+  const r = recommend({ garments: P, occasionId: 'daily', profileId: 'p', prefs: { styleMix: mix }, weather: wx, now: Date.parse('2026-12-01T08:00:00Z'), noUpgrade: true });
+  ok(r.options.some((o) => o.bonus.some((b) => /dans vos styles : Élégance italienne \(60 %\)/.test(b))), 'vos styles du profil ne comptent pas');
+});
+
+test('Chaleur : pas de pull ni de veste décontractée par 27 °C quand il y a plus léger ; pantalon de costume pas avec un autre blazer', () => {
+  const W = [G('pull', 'haut', 'ecru'), G('col-roule', 'haut', 'charcoal'), G('polo', 'haut', 'navy'), G('chemise', 'haut', 'white'), G('chino', 'bas', 'beige'),
+    G('surchemise', 'veste', 'olive'), G('mocassins', 'chaussures', 'chocolate')];
+  const r = recommend({ garments: W, occasionId: 'daily', profileId: 'p', weather: { temp: 27, feel: 27, tempMax: 29, tempMin: 20, pop: 0, wind: 5, code: 1 }, now: Date.parse('2026-07-01T08:00:00Z'), noUpgrade: true });
+  ok(r.options.every((o) => !['pull', 'col-roule'].includes(o.pieces.top.sub)), 'pull par 27 °C');
+  ok(r.options.every((o) => !o.pieces.layer), 'surchemise par 27 °C');
+  const S = [G('chemise', 'haut', 'white'), G('pantalon-costume', 'bas', 'charcoal'), G('pantalon', 'bas', 'mid-gray'), G('blazer', 'veste', 'navy'), G('derbies', 'chaussures', 'black')];
+  const d = recommend({ garments: S, occasionId: 'elegant-dinner', profileId: 'p', weather: { temp: 15, feel: 15, tempMax: 17, tempMin: 12, pop: 0, wind: 5, code: 1 }, now: Date.parse('2026-12-01T08:00:00Z'), noUpgrade: true });
+  ok(d.options[0].pieces.bottom.sub === 'pantalon', 'pantalon de costume avec un blazer dépareillé en tête');
 });
 
 // ---------------- Exécution

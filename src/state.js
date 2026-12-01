@@ -77,8 +77,8 @@ export const wishlist = () => store.repo.all('wishlist', (o) => o.profileId === 
 export const palettes = () => store.repo.all('palettes', (o) => o.profileId === pid());
 export const analyses = () => store.repo.all('analyses', (o) => o.profileId === pid());
 // La carnation vit dans le profil ; on la joint aux préférences pour que tous les écrans en tiennent compte.
-export const prefs = async () => ({ ...((await store.repo.kvGet(`prefs:${pid()}`, null)) || { formalityBias: 0, warmthBias: 0, dislikedFit: {}, likedCombos: [], history: [] }), carnation: store.profile?.carnation || null });
-export const savePrefs = ({ carnation, ...p }) => store.repo.kvSet(`prefs:${pid()}`, p);
+export const prefs = async () => ({ ...((await store.repo.kvGet(`prefs:${pid()}`, null)) || { formalityBias: 0, warmthBias: 0, dislikedFit: {}, likedCombos: [], history: [] }), carnation: store.profile?.carnation || null, styleMix: store.profile?.styleMix || [] });
+export const savePrefs = ({ carnation, styleMix, ...p }) => store.repo.kvSet(`prefs:${pid()}`, p); // carnation et styles viennent du profil
 
 // ---------- Photos : URLs d'objets mises en cache ----------
 const urlCache = new Map();

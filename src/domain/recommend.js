@@ -3,13 +3,14 @@
 import { AVAILABLE_STATES, SUB_INFO, ROLE_LABELS, isEveryday } from '../data/taxonomy.js';
 import { OCCASION_BY_ID, OUTFIT_MODES } from '../data/occasions.js';
 import { COLOR_TRAITS } from '../data/colors.js';
-import { scoreOutfit, SUB_AFFINITY, garmentFormality, outfitFormality } from './scoring.js';
+import { scoreOutfit, SUB_AFFINITY, garmentFormality, outfitFormality, MODE_STYLES } from './scoring.js';
 import { classifyHarmony, colorName, luminance, colorHex, hexToRgb, deltaE } from './colors.js';
 import { seasonFromDate, climateFeel } from './weather.js';
 import { CAPSULE } from '../data/capsule.js';
 import { WORK_KIT, WORK_PRICE_CAP } from '../data/workwear.js';
 import { looksFor, explainOutfit } from './explain.js';
-import { identifyStyle } from './style-id.js';
+import { identifyStyle, styleRanking, styleCoverage } from './style-id.js';
+import { STYLE_BY_ID } from '../data/styles.js';
 import { howToWear } from './how-to-wear.js';
 import { faceFit } from './carnation.js';
 import { materialClimate, materialWeatherFit, materialStyleFit, materialCompromise } from './materials.js';
@@ -135,11 +136,12 @@ export function buildEnv({ weather, season, date = new Date(), prefs = {} }) {
   const feel = weather?.feel ?? (season ? ({ spring: 15, summer: 24, autumn: 13, winter: 7 })[s] : climateFeel(d));
   const adjFeel = feel - (prefs.warmthBias || 0) * 2; // « trop chaud » → on raisonne comme s'il faisait plus chaud
   return {
-    season: s, feel: adjFeel, rain: !!weather?.rain, windy: !!weather?.windy,
+    season: s, month: d.getMonth(), feel: adjFeel, rain: !!weather?.rain, windy: !!weather?.windy,
     cold: adjFeel < 11, veryCold: adjFeel < 4, hot: adjFeel >= 24, mild: adjFeel < 16, dropRisk: !!weather?.dropRisk, fromWeather: !!weather,
   };
 }
 
+const TAILORED = ['blazer', 'veste-costume'];
 /** Filtre dur par rôle, avec raisons d'exclusion pour l'explicabilité. */
 export function hardFilter(garments, { occasion, env, profileId, snoozed = null }) {
   const excluded = [];
@@ -159,7 +161,8 @@ export function hardFilter(garments, { occasion, env, profileId, snoozed = null 
     }
     if (g.workOnly && occasion && !occasion.workwear) { excluded.push([g, 'réservée par vous au travail']); continue; }
     if (occasion?.workwear) { const why = workwearIssue(g, role, { light: occasion.workwear === 'light' }); if (why) { excluded.push([g, why]); continue; } }
-    if (env.hot && ['top', 'bottom'].includes(role) && warmthOf(g) >= 4) { excluded.push([g, 'trop chaud pour la météo']); soft[role].push(g); continue; }
+    if (env.hot && ((role === 'top' && warmthOf(g) >= 3) || (role === 'bottom' && warmthOf(g) >= 4))) { excluded.push([g, 'trop chaud pour la météo (pull, maille épaisse)']); soft[role].push(g); continue; }
+    if (env.hot && role === 'layer' && !TAILORED.includes(g.sub) && warmthOf(g) >= 3) { excluded.push([g, 'veste inutile par forte chaleur']); soft.layer.push(g); continue; }
     if (env.hot && role === 'outer') { excluded.push([g, 'manteau inutile par forte chaleur']); continue; }
     if (!env.hot && env.feel < 16 && ['short', 'bermuda', 'sandales', 'espadrilles'].includes(g.sub)) { excluded.push([g, 'trop léger pour la température']); continue; }
     pools[role].push(g);
@@ -168,6 +171,7 @@ export function hardFilter(garments, { occasion, env, profileId, snoozed = null 
   // avec une pénalité et une explication, plutôt que de répéter toujours la même pièce ou de ne rien proposer.
   for (const role of ['top', 'bottom', 'layer']) {
     if (pools[role].length >= 2 || !soft[role].length) continue;
+    if (role === 'layer' && !needsLayer(occasion)) continue; // une veste reste facultative : sans elle plutôt que trop chaud
     for (const g of soft[role].slice(0, 2 - pools[role].length)) {
       pools[role].push(g); (env.softKept ||= new Set()).add(g.id);
       const i = excluded.findIndex(([x]) => x.id === g.id); if (i >= 0) excluded.splice(i, 1);
@@ -317,7 +321,7 @@ export function recommend(input) {
     missingRoles.forEach((r) => info.missing.push({ role: r, text: `Aucune pièce « ${ROLE_LABELS[r]} » disponible et compatible.` }));
     return { options: [], backup: null, info, combos: 0 };
   }
-  const ctxBase = { occasion, env, prefs, now, proposed: input.proposed || null };
+  const ctxBase = { occasion, env, prefs, now, proposed: input.proposed || null, owned: garments.filter((g) => !profileId || !g.profileId || g.profileId === profileId) };
   const results = [];
   let combos = 0;
   const seen = new Set();
@@ -374,6 +378,8 @@ export function recommend(input) {
         const clash = bottom && [layer, outer].filter(Boolean).find((j) => !(j.setId && j.setId === bottom.setId) && deltaE(hx(j), hx(bottom)) < 22);
         // Tons moyens (camel/cognac, kaki/beige) : l'effet saute aux yeux ; tons sombres (anthracite, marine) : plus discret.
         if (clash) { const dark = luminance(hx(clash)) < 0.08 && luminance(hx(bottom)) < 0.08; const w = dark ? 1 : 4; rank -= w; bonus.push(`−${w} ${(SUB_INFO[clash.sub]?.name || 'veste').toLowerCase()} et pantalon presque de la même couleur : on dirait un costume dépareillé`); } }
+      // Pantalon de costume avec une autre veste : tissu et ton qui ne correspondent jamais tout à fait
+      if (bottom?.sub === 'pantalon-costume' && layer && !(bottom.setId && layer.setId === bottom.setId) && !(layer.sub === 'veste-costume' && !bottom.setId && layer.color?.id === bottom.color?.id)) { rank -= 2.5; bonus.push('−2.5 pantalon de costume porté sans sa veste : préférez un pantalon séparé (laine, flanelle, chino)'); }
       // Superposition veste + manteau : logique par le froid, de trop dès qu'il fait doux.
       if (layer && outer && !forced.layer && !forced.outer) {
         const tailored = ['blazer', 'veste-costume'].includes(layer.sub);
@@ -383,6 +389,24 @@ export function recommend(input) {
         else if (feel >= 14 && tailored) { rank -= 1.5; bonus.push('−1.5 veste et manteau : un peu chaud par ce temps'); }
       }
       if (outer && !env.cold && !forced.outer && warmthOf(outer) >= 5 && (env.feel ?? 12) >= 13) { rank -= 2.5; bonus.push(`−2.5 ${SUB_INFO[outer.sub]?.name.toLowerCase() || 'manteau'} très chaud pour ${Math.round(env.feel)} °C`); }
+      // Température : maille chaude par temps doux, veste de trop par chaleur, chemise seule par grand froid
+      { const feel = env.feel ?? 15;
+        if (top && !forced.top && feel >= 20 && warmthOf(top) >= 3) { const w = env.hot ? 4 : 1.5; rank -= w; bonus.push(`−${w} ${(SUB_INFO[top.sub]?.name || 'haut').toLowerCase()} un peu chaud par ${Math.round(feel)} °C`); }
+        if (layer && !forced.layer && env.hot && !needsLayer(occasion)) { rank -= 2; bonus.push(`−2 veste de trop par ${Math.round(feel)} °C`); }
+        if (top && !layer && feel < 8 && warmthOf(top) <= 2 && !forced.top) { rank -= 1.5; bonus.push(`−1.5 ${(SUB_INFO[top.sub]?.name || 'haut').toLowerCase()} seul par ${Math.round(feel)} °C : un pull ou une veste en plus`); } }
+      // Cohérence de style : la tenue doit vraiment ressembler au style annoncé, et de préférence à VOS styles (profil)
+      if (occasion.workwear !== true) {
+        const ss = styleRanking(pieces, { month: env.month });
+        const fam = MODE_STYLES[mode] || [];
+        const famBest = ss.find((x) => fam.includes(x.id));
+        const gap = famBest ? ss[0].score - famBest.score : 3;
+        // Moins d'un point d'écart : la tenue est à la frontière des deux styles, elle convient encore
+        const w = gap <= 1 ? Math.round((0.8 - gap * 0.4) * 10) / 10 : -Math.min(1.8, Math.round((0.3 + (gap - 1) * 0.4) * 10) / 10);
+        const shown = gap <= 1 && famBest ? famBest : ss[0];
+        rank += w; bonus.push(w > 0 ? `+${w} ressemble vraiment au style annoncé (${STYLE_BY_ID[shown.id]?.fr || shown.id})` : `${w} ressemble plutôt à « ${STYLE_BY_ID[ss[0].id]?.fr || ss[0].id} » qu'au style annoncé`);
+        const mine = (prefs.styleMix || []).find((m) => m.id === shown.id && (m.pct ?? 0) > 0);
+        if (mine) { const b = Math.round(Math.min(1.2, mine.pct / 100 * 2.4) * 10) / 10; if (b) { rank += b; bonus.push(`+${b} dans vos styles : ${STYLE_BY_ID[mine.id]?.fr || mine.id} (${mine.pct} %)`); } }
+      }
       scored.push({ pieces, score: sc, rank: Math.round(rank * 100) / 100, bonus, mode });
       combos++;
     }
@@ -405,6 +429,15 @@ export function recommend(input) {
     chosen.push(pick.pieces); seen.add(comboKey(pick.pieces));
     options.push(decorate(pick, { occasion, env, pools, list, ctxBase }));
   }
+  // Deux propositions au même titre : on précise ce qui les distingue (le haut, sinon le bas ou les chaussures)
+  const baseTitles = options.map((o) => o.title);
+  for (const [i, o] of options.entries()) {
+    const twins = options.filter((x, j) => j !== i && baseTitles[j] === baseTitles[i]);
+    if (!twins.length) continue;
+    const r = ['top', 'bottom', 'shoes', 'layer'].find((k) => twins.every((x) => x.pieces[k]?.id !== o.pieces[k]?.id));
+    const n = r && o.pieces[r]?.name.replace(/\s*\(d[ée]mo\)/i, '');
+    if (n) o.title = `${o.title} — ${lowerFirst(n)}`;
+  }
   // « La pièce qui manque à cette tenue » (non possédée), sauf pour les calculs internes.
   if (!input.noUpgrade && occasion.workwear !== true) for (const o of options) o.upgrade = missingPieceFor(o, garments, { occasionId: occasion.id, weather, season: input.season, date: input.date || new Date(now), prefs });
   const distinct = new Set(options.map((o) => comboKey(o.pieces))).size;
@@ -414,6 +447,9 @@ export function recommend(input) {
   return { options, backup, info, combos };
 }
 
+const cap = (t) => String(t || '').charAt(0).toUpperCase() + String(t || '').slice(1);
+const OCC_SHORT = { daily: 'quotidien', office: 'bureau', client: 'client', 'pro-meeting': 'rendez-vous', restaurant: 'dîner', 'elegant-dinner': 'dîner', date: 'rendez-vous', walk: 'promenade', city: 'ville', cafe: 'café', travel: 'voyage', home: 'maison', sea: 'mer', mountain: 'montagne', 'client-work': 'client + travail', wedding: 'mariage', religious: 'cérémonie', birthday: 'fête', 'chic-party': 'soirée', 'important-meeting': 'réunion', interview: 'entretien' };
+const MODE_PHRASE = { italian: 'l\'élégance italienne visée', classic: 'le classique visé', modern: 'le moderne visé' };
 const lowerFirst = (t) => String(t || '').charAt(0).toLowerCase() + String(t || '').slice(1);
 function decorate(pick, { occasion, env, pools, list, ctxBase }) {
   const p = pick.pieces;
@@ -451,9 +487,21 @@ function decorate(pick, { occasion, env, pools, list, ctxBase }) {
     if (alts.length) alternatives[role] = alts;
   }
   void ctxBase;
-  const style = identifyStyle(p, { occasion, mode: pick.mode, month: day.getMonth() });
+  const style = identifyStyle(p, { occasion, mode: pick.mode, month: day.getMonth(), prefer: MODE_STYLES[pick.mode] });
   const howTo = howToWear(p, { occasion, env });
-  return { ...pick, mode: pick.mode, title: ex.title, idea: ex.idea, style, howTo, env, reasons, warnings, missing, alternatives, harmony: h, palette: [...new Set(colorIds)] };
+  // Titre honnête : si le dressing ne permet pas le style visé, la tenue porte le nom du style qu'elle a vraiment
+  let title = ex.title; let idea = ex.idea;
+  if (style && style.id !== 'workwear' && !(MODE_STYLES[pick.mode] || []).includes(style.id)) {
+    const st = STYLE_BY_ID[style.id];
+    title = `${cap(OCC_SHORT[occasion.id] || 'tenue')} · ${st?.fr || style.label}`;
+    idea = st?.philosophy ? `${st.philosophy}.` : ex.idea;
+    const want = (occasion.styles || []).find((x) => (MODE_STYLES[pick.mode] || []).includes(x)) || MODE_STYLES[pick.mode]?.[0];
+    const coldMonths = env.month !== undefined && (env.month >= 9 || env.month <= 2);
+    const fits = (i) => i.subs.some((x) => (SUB_INFO[x]?.formality ?? 3) >= occasion.formality[0] - 1 && !(coldMonths && (SUB_INFO[x]?.warmth ?? 2) <= 1)); // pas de lin en hiver, rien de trop décontracté
+    const toBuy = want ? (styleCoverage(ctxBase.owned || Object.values(pools).flat(), [{ id: want }])[0]?.toBuy || []).filter(fits).slice(0, 2).map((i) => lowerFirst(i.name)) : [];
+    reasons.splice(1, 0, `Style : avec les pièces disponibles, cette tenue est plutôt « ${st?.fr || style.label} » que ${MODE_PHRASE[pick.mode] || 'le style visé'}${toBuy.length ? `. Pour un vrai look ${STYLE_BY_ID[want]?.fr || want}, il manque : ${toBuy.join(', ')}` : ''}.`);
+  }
+  return { ...pick, mode: pick.mode, title, idea, style, howTo, env, reasons, warnings, missing, alternatives, harmony: h, palette: [...new Set(colorIds)] };
 }
 
 function buildBackup(option, pools, env) {
