@@ -365,7 +365,7 @@ test('Requête courte boutique sans doublons', () => eq(shortQuery({ category: '
 
 // ---------------- Synchronisation (faux serveur Supabase, deux appareils réels IndexedDB)
 test('Synchro : règles de sélection (profil enfant, réglages locaux, jetons)', () => {
-  ok(shouldSync('garments', { id: 'g' })); ok(!shouldSync('kv', { key: 'sync:session' })); ok(!shouldSync('kv', { key: 'weather:p:0' })); ok(shouldSync('kv', { key: 'capsule:p' }));
+  ok(shouldSync('garments', { id: 'g' })); ok(!shouldSync('kv', { key: 'sync:session' })); ok(!shouldSync('kv', { key: 'weather:p:0' })); ok(shouldSync('kv', { key: 'capsule:p' })); ok(shouldSync('kv', { key: 'pick:p' }) && shouldSync('kv', { key: 'proposed:p' }) && shouldSync('kv', { key: 'workstreak:p' }), 'tenue du jour partagée entre appareils');
   ok(!shouldSync('photos', { id: 'x', profileId: 'kid' }, { childProfileIds: ['kid'] }), 'photo enfant envoyée');
   ok(!shouldSync('photos', { id: 'x' }, { photos: false })); ok(remoteWins({ updatedAt: '2026-01-01' }, { updatedAt: '2026-02-01' })); ok(!remoteWins({ updatedAt: '2026-03-01' }, { updatedAt: '2026-02-01' }));
 });

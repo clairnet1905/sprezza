@@ -92,8 +92,8 @@ async function boot() {
   document.addEventListener('click', onInspireClick);
   window.addEventListener('hashchange', route);
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => import('./state.js').then((m) => m.applyTheme()));
-  route();
   setupSync();
+  route();
   // Demande au navigateur de ne jamais effacer les données (accordé surtout quand l'app est installée)
   try { if (navigator.storage?.persist && !(await navigator.storage.persisted())) navigator.storage.persist().catch(() => {}); } catch { /* navigateur ancien */ }
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {

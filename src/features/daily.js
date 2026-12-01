@@ -51,6 +51,9 @@ export async function renderDaily(box, { onShowAll } = {}) {
   const saved = (await store.repo.kvGet(KEY(), {})) || {};
   const st = { occasionId: saved.date === today && saved.occasionId ? saved.occasionId : defaultOccasion(now, store.profile.kind), offset: 0, showProposal: false, imposed: {}, colder: 0, warmKeep: null, warmMode: null, warmPrev: null };
   setHTML(box, html`<section class="card card-accent"><p class="muted"><span class="loader"></span> Votre tenue du jour se prépare…</p></section>`);
+  await store.sync?.whenReady?.(4000); // reçoit d'abord la tenue déjà proposée sur un autre appareil
+  const PICK_KEY = `pick:${pid()}`;
+  let dayPick = await store.repo.kvGet(PICK_KEY, null);
   const [all, wl, cal, outs, prefs, w0day, w1] = await Promise.all([loadGarments(), loadWearlog(), loadCalendar(), loadOutfits(), loadPrefs(), weatherFor(0), weatherFor(1)]);
   const mode = preferredMode(store.profile.styleMix);
   const wornToday = wl.filter((w) => w.date === today).pop();
@@ -107,9 +110,19 @@ export async function renderDaily(box, { onShowAll } = {}) {
     const baseFeel = w0.w?.feel ?? climateFeel(now);
     const wx = st.colder ? { ...(w0.w || {}), feel: baseFeel - 5 * st.colder } : w0.w;
     if (st.colder && st.warmKeep && !Object.keys(st.imposed).length) imposed = st.warmKeep;
+    // Même tenue du jour sur le téléphone et l'ordinateur : on reprend celle déjà proposée aujourd'hui pour cette occasion
+    const byId = Object.fromEntries(all.map((g) => [g.id, g]));
+    const pinned = !workDay && !st.colder && st.offset === 0 && !Object.keys(st.imposed).length && !wornToday && dayPick?.date === today && dayPick.occasionId === st.occasionId
+      && Object.values(dayPick.ids || {}).length && Object.values(dayPick.ids).every((id) => byId[id] && isAvailable(byId[id]));
+    if (pinned) imposed = dayPick.ids;
     const res = recommend({ garments: all, occasionId: st.occasionId, weather: wx, prefs: st.colder ? { ...prefs, warmthBias: 0 } : prefs, offsets: { italian: st.offset, classic: st.offset, modern: st.offset }, profileId: pid(), date: now, proposed, imposed });
     let best = workDay ? (res.options.find((o) => ['top', 'bottom', 'shoes'].every((r) => o.pieces[r]?.id === imposed[r])) || pick(res)) : pick(res);
     if (st.colder && st.warmMode) best = res.options.find((o) => o.mode === st.warmMode) || best;
+    if (pinned && dayPick.mode) best = res.options.find((o) => o.mode === dayPick.mode) || best;
+    if (best && !pinned && !workDay && !st.colder && st.offset === 0 && !Object.keys(st.imposed).length && !wornToday) {
+      const ids = Object.fromEntries(['top', 'bottom', 'shoes'].filter((r) => best.pieces[r]).map((r) => [r, best.pieces[r].id]));
+      if (!(dayPick?.date === today && dayPick.occasionId === st.occasionId && JSON.stringify(dayPick.ids) === JSON.stringify(ids))) { dayPick = { date: today, occasionId: st.occasionId, ids, mode: best.mode }; store.repo.kvSet(PICK_KEY, dayPick); }
+    }
     if (occ?.workwear === true && best && !workDay && !wornToday) {
       const ids = Object.fromEntries(['top', 'bottom', 'shoes', 'layer'].filter((r) => best.pieces[r]).map((r) => [r, best.pieces[r].id]));
       if (JSON.stringify(streak?.ids) !== JSON.stringify(ids) || streak?.start !== today) { streak = { ids, start: today, days: streak?.days || 3 }; store.repo.kvSet(WORK_KEY, streak); }

@@ -6,7 +6,7 @@ import { SYNC_CONFIG } from '../config.js';
 
 const BUCKET = 'sprezza-photos';
 const SYNCED_STORES = ['profiles', 'garments', 'photos', 'outfits', 'wearlog', 'calendar', 'wishlist', 'palettes', 'analyses', 'kv'];
-const KV_SYNCED = /^(prefs:|capsule:|today:|academy$|apikey:)/;
+const KV_SYNCED = /^(prefs:|capsule:|today:|academy$|apikey:|pick:|proposed:|workstreak:)/; // pick/proposed/workstreak : même tenue du jour sur tous les appareils
 const PAGE = 500;
 
 /** Une ligne locale doit-elle être synchronisée ? (fonction pure, testée) */
@@ -257,7 +257,12 @@ export class SyncService {
     });
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') kick('retour'); });
     window.addEventListener('online', () => kick('réseau'));
-    kick('démarrage');
+    // Première synchro au démarrage : la tenue du jour l'attend (quelques secondes au plus) pour reprendre celle déjà proposée ailleurs.
+    this.startup = (async () => { const p = await this.prefs(); if (p.auto && (await this.session())) await this.sync({ reason: 'démarrage' }).catch(() => {}); })();
+  }
+  /** Attend la synchro de démarrage, au plus `ms` millisecondes. */
+  whenReady(ms = 4000) {
+    return this.startup ? Promise.race([this.startup, new Promise((r) => setTimeout(r, ms))]) : Promise.resolve();
   }
 }
 
